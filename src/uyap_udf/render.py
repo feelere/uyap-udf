@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import os
 import tempfile
+import warnings
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -49,6 +50,8 @@ _FONT_DOSYALARI = {
     "georgia": ("georgia.ttf", "georgiab.ttf", "georgiai.ttf", "georgiaz.ttf"),
     "segoe ui": ("segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"),
 }
+# macOS (/System/Library/Fonts/Supplemental) aynı yazı tiplerini "Aile Stil.ttf" adıyla taşır.
+_MAC_STIL = ("", " Bold", " Italic", " Bold Italic")
 # Ölçüsü aynı açık yedekler (metric-compatible fallbacks): Liberation Serif = Times New Roman, Sans = Arial,
 # Mono = Courier New; o da yoksa DejaVu. Helvetica'ya düşmek Türkçe harfleri (ğ ş ı İ) siler, bu yüzden son çaredir.
 _YEDEK_DOSYALAR = {
@@ -71,7 +74,36 @@ def _font_dizinleri() -> list:
     return ek + [Path(r"C:\Windows\Fonts"), Path("/usr/share/fonts/truetype/msttcorefonts"),
                  Path("/usr/share/fonts/truetype/liberation"), Path("/usr/share/fonts/truetype/liberation2"),
                  Path("/usr/share/fonts/truetype/dejavu"), Path("/usr/share/fonts/liberation"),
-                 Path("/usr/share/fonts/dejavu"), Path("/Library/Fonts"), Path.home() / "Library/Fonts"]
+                 Path("/usr/share/fonts/dejavu"), Path("/usr/share/fonts/liberation-serif"),
+                 Path("/usr/share/fonts/liberation-sans"), Path("/usr/share/fonts/liberation-mono"),
+                 Path("/System/Library/Fonts/Supplemental"), Path("/System/Library/Fonts"),
+                 Path("/Library/Fonts"), Path.home() / "Library/Fonts", Path.home() / ".fonts",
+                 Path.home() / ".local/share/fonts"]
+
+
+_TURKCE = "ğĞşŞıİçÇöÖüÜ"
+_uyarildi = False
+
+
+def _turkce_destekli(p: Path) -> bool:
+    """Dosya Türkçe harflerin hepsinin glifini taşıyor mu (taşımayan yazı tipi PDF'te '■' basar)."""
+    try:
+        yuz = TTFont("udf-sinama", str(p)).face
+        harita = getattr(yuz, "charToGlyph", None)
+        return harita is None or all(ord(h) in harita for h in _TURKCE)
+    except Exception:
+        return False
+
+
+def _adaylar(a: str, idx: int) -> list:
+    """Bir aile ve stil için sırayla denenecek dosya adları: Windows adı, macOS adı, sonra açık yedekler."""
+    liste = []
+    if a in _FONT_DOSYALARI:
+        aile = " ".join(w.capitalize() for w in a.split())
+        liste += [_FONT_DOSYALARI[a][idx], f"{aile}{_MAC_STIL[idx]}.ttf", _FONT_DOSYALARI[a][0], f"{aile}.ttf"]
+    for yedek in _YEDEK_DOSYALAR.get(a, []):
+        liste += [yedek[idx], yedek[0]]
+    return liste
 _kayitli: dict[tuple[str, bool, bool], str] = {}
 
 
@@ -92,15 +124,19 @@ def font_adi(aile: str, kalin: bool, italik: bool) -> str:
     idx = (1 if kalin else 0) + (2 if italik else 0)
     ad = f"udf-{a.replace(' ', '')}-{idx}"
     if ad not in pdfmetrics.getRegisteredFontNames():
-        p = _font_bul(_FONT_DOSYALARI[a][idx]) or _font_bul(_FONT_DOSYALARI[a][0])
-        for yedek in ([] if p else _YEDEK_DOSYALAR.get(a, [])):
-            p = _font_bul(yedek[idx]) or _font_bul(yedek[0])
-            if p:
-                break
+        p = next((x for x in map(_font_bul, _adaylar(a, idx)) if x is not None and _turkce_destekli(x)), None)
         if p is None and a != "times new roman":
             return font_adi("Times New Roman", kalin, italik)
         if p is None:
-            ad = "Helvetica-Bold" if kalin else "Helvetica"      # son çare (Türkçe karakter eksik olabilir)
+            # Türkçe glifli hiçbir yazı tipi yok: PDF yine üretilir ama ğ ş ı İ '■' çıkar. Sessiz kalmaz, bir kez uyarır.
+            global _uyarildi
+            if not _uyarildi:
+                _uyarildi = True
+                warnings.warn("uyap-udf: Türkçe harfli TrueType yazı tipi bulunamadı (Times New Roman, Liberation, "
+                              "DejaVu); PDF'te ğ ş ı İ görünmeyecek. Linux: `apt install fonts-liberation`; ya da "
+                              "UYAP_UDF_FONT_DIR ile yazı tipi dizini verin. / No TrueType font with Turkish glyphs "
+                              "found; set UYAP_UDF_FONT_DIR or install fonts-liberation.", RuntimeWarning, stacklevel=3)
+            ad = "Helvetica-Bold" if kalin else "Helvetica"
         else:
             pdfmetrics.registerFont(TTFont(ad, str(p)))
     _kayitli[anahtar] = ad

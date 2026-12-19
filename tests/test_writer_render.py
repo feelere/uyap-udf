@@ -193,3 +193,47 @@ def test_parse_accepts_path_str_bytes_stream(zengin_udf):
         assert err is None and doc is not None
     assert U.parse(12345)[0] is None
     assert "bulunamadi" in U.parse(zengin_udf.with_name("yok.udf"))[1]
+
+
+# --- yazı tipi bulma: macOS adları ve Türkçe glif yoksa açık uyarı ------------------------------------------------
+
+
+def _yeni_font_ortami(monkeypatch, dizinler):
+    from uyap_udf import render
+    monkeypatch.setattr(render, "_font_dizinleri", lambda: list(dizinler))
+    monkeypatch.setattr(render, "_kayitli", {})
+    monkeypatch.setattr(render, "_uyarildi", False)
+    monkeypatch.setattr(render.pdfmetrics, "getRegisteredFontNames", lambda: [])
+    return render
+
+
+def test_font_macos_name_is_found(tmp_path, monkeypatch):
+    pytest.importorskip("reportlab")
+    from uyap_udf import render
+    kaynak = render._font_bul("LiberationSerif-Bold.ttf") or render._font_bul("timesbd.ttf") \
+        or render._font_bul("Times New Roman Bold.ttf")
+    if kaynak is None:
+        pytest.skip("sınamak için kalın serif yazı tipi yok")
+    (tmp_path / "Times New Roman Bold.ttf").write_bytes(kaynak.read_bytes())   # macOS Supplemental adı
+    render = _yeni_font_ortami(monkeypatch, [tmp_path])
+    assert render.font_adi("Times New Roman", True, False) == "udf-timesnewroman-1"
+
+
+def test_font_missing_turkish_glyphs_warns_once(tmp_path, monkeypatch):
+    pytest.importorskip("reportlab")
+    render = _yeni_font_ortami(monkeypatch, [tmp_path])          # boş dizin: hiçbir yazı tipi yok
+    with pytest.warns(RuntimeWarning, match="Turkish glyphs"):
+        assert render.font_adi("Times New Roman", False, False) == "Helvetica"
+    import warnings as w
+    with w.catch_warnings():
+        w.simplefilter("error")
+        assert render.font_adi("Arial", True, False) == "Helvetica-Bold"   # ikinci kez uyarmaz
+
+
+def test_font_without_turkish_glyphs_is_skipped(tmp_path, monkeypatch):
+    pytest.importorskip("reportlab")
+    render = _yeni_font_ortami(monkeypatch, [tmp_path])
+    (tmp_path / "times.ttf").write_bytes(b"bozuk yazi tipi")
+    assert render._turkce_destekli(tmp_path / "times.ttf") is False
+    with pytest.warns(RuntimeWarning):
+        assert render.font_adi("Times New Roman", False, False) == "Helvetica"
