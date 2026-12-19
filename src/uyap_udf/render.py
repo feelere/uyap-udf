@@ -1,0 +1,498 @@
+# -*- coding: utf-8 -*-
+"""UDF -> PDF: UYAP Doküman Editörü'ndeki görünüme yakın çizim (ReportLab).
+
+Saf Python çizicidir; editörün kendisi değildir, piksel eşliği iddia etmez. Alan değerleri (form alanları) belgenin
+<data> bölümünden okunur; alan adı yerine değeri basılır.
+
+Editör davranışından çıkarılan kurallar:
+- Yazı tipi/punto/kalın/italik/altı çizili/renk run'lardan; eksikse resolver stilinden (edf_*, hvl-default) alınır.
+- Sekme: TabSet'teki duraklardan sonraki ilk durağa gider; durak kalmadıysa Swing gibi 5 birim ilerler.
+- Satır yüksekliği ~ punto x 1,19; boş paragraf bir satır yüksekliğidir.
+- Alan değerinde satır sonu varsa devam satırları sol kenardan başlar.
+Bilinen sınırlar: yan yana resim/metin akışı, editörün ekran filigranı ve e-imza paneli çizilmez.
+Yazı tipi: Windows yazı tipleri yoksa ölçüsü aynı Liberation/DejaVu yedeklerine düşer (Linux: fonts-liberation).
+"""
+from __future__ import annotations
+
+import base64
+import os
+import tempfile
+from io import BytesIO
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+from xml.sax.saxutils import escape
+
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import (BaseDocTemplate, Frame, Image as RLImage, PageBreak as RLPageBreak, PageTemplate,
+                                Paragraph as RLParagraph, Spacer, Table as RLTable, TableStyle)
+from reportlab.lib.styles import ParagraphStyle
+
+from .models import ImageElement, PageBreak, Paragraph, Table, UDFDocument
+
+LEADING_ORANI = 1.19          # Times New Roman satır yüksekliği / punto (editörde ölçüldü)
+ALT_BILGI_YER = 84.0          # UYAP alt bilgisi (çizgi, doğrulama metni, QR, n/N) için sayfa altından ayrılan yer
+SEKME_VARSAYILAN = 5.0        # Swing: durak kalmayınca sekme 5 birim ilerler
+NBSP = "\u00a0"
+
+_FONT_DOSYALARI = {
+    # aile (küçük harf): (normal, kalın, italik, kalın-italik)
+    "times new roman": ("times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf"),
+    "arial": ("arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"),
+    "calibri": ("calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"),
+    "courier new": ("cour.ttf", "courbd.ttf", "couri.ttf", "courbi.ttf"),
+    "tahoma": ("tahoma.ttf", "tahomabd.ttf", "tahoma.ttf", "tahomabd.ttf"),
+    "verdana": ("verdana.ttf", "verdanab.ttf", "verdanai.ttf", "verdanaz.ttf"),
+    "georgia": ("georgia.ttf", "georgiab.ttf", "georgiai.ttf", "georgiaz.ttf"),
+    "segoe ui": ("segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf"),
+}
+# Ölçüsü aynı açık yedekler (metric-compatible fallbacks): Liberation Serif = Times New Roman, Sans = Arial,
+# Mono = Courier New; o da yoksa DejaVu. Helvetica'ya düşmek Türkçe harfleri (ğ ş ı İ) siler, bu yüzden son çaredir.
+_YEDEK_DOSYALAR = {
+    "times new roman": [("LiberationSerif-Regular.ttf", "LiberationSerif-Bold.ttf", "LiberationSerif-Italic.ttf",
+                         "LiberationSerif-BoldItalic.ttf"),
+                        ("DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf", "DejaVuSerif-Italic.ttf", "DejaVuSerif-BoldItalic.ttf")],
+    "arial": [("LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf", "LiberationSans-Italic.ttf",
+               "LiberationSans-BoldItalic.ttf"),
+              ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf", "DejaVuSans-BoldOblique.ttf")],
+    "courier new": [("LiberationMono-Regular.ttf", "LiberationMono-Bold.ttf", "LiberationMono-Italic.ttf",
+                     "LiberationMono-BoldItalic.ttf"),
+                    ("DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf", "DejaVuSansMono-Oblique.ttf",
+                     "DejaVuSansMono-BoldOblique.ttf")],
+}
+
+
+def _font_dizinleri() -> list:
+    """Aranacak yazı tipi dizinleri; UYAP_UDF_FONT_DIR (os.pathsep ile ayrılmış) önce gelir."""
+    import os
+    ek = [Path(x) for x in os.environ.get("UYAP_UDF_FONT_DIR", "").split(os.pathsep) if x]
+    return ek + [Path(r"C:\Windows\Fonts"), Path("/usr/share/fonts/truetype/msttcorefonts"),
+                 Path("/usr/share/fonts/truetype/liberation"), Path("/usr/share/fonts/truetype/liberation2"),
+                 Path("/usr/share/fonts/truetype/dejavu"), Path("/usr/share/fonts/liberation"),
+                 Path("/usr/share/fonts/dejavu"), Path("/Library/Fonts"), Path.home() / "Library/Fonts"]
+_kayitli: Dict[Tuple[str, bool, bool], str] = {}
+
+
+def _font_bul(dosya: str) -> Optional[Path]:
+    for d in _font_dizinleri():
+        p = d / dosya
+        if p.exists():
+            return p
+    return None
+
+
+def font_adi(aile: str, kalin: bool, italik: bool) -> str:
+    """ReportLab'e kayıtlı yazı tipi adı. Bilinmeyen aile Times New Roman'a düşer (UDF varsayılanı)."""
+    anahtar = (aile.lower().strip(), bool(kalin), bool(italik))
+    if anahtar in _kayitli:
+        return _kayitli[anahtar]
+    a = anahtar[0] if anahtar[0] in _FONT_DOSYALARI else "times new roman"
+    idx = (1 if kalin else 0) + (2 if italik else 0)
+    ad = f"udf-{a.replace(' ', '')}-{idx}"
+    if ad not in pdfmetrics.getRegisteredFontNames():
+        p = _font_bul(_FONT_DOSYALARI[a][idx]) or _font_bul(_FONT_DOSYALARI[a][0])
+        for yedek in ([] if p else _YEDEK_DOSYALAR.get(a, [])):
+            p = _font_bul(yedek[idx]) or _font_bul(yedek[0])
+            if p:
+                break
+        if p is None and a != "times new roman":
+            return font_adi("Times New Roman", kalin, italik)
+        if p is None:
+            ad = "Helvetica-Bold" if kalin else "Helvetica"      # son çare (Türkçe karakter eksik olabilir)
+        else:
+            pdfmetrics.registerFont(TTFont(ad, str(p)))
+    _kayitli[anahtar] = ad
+    return ad
+
+
+def _stil_anahtari(r) -> tuple:
+    return (r.family, r.size, bool(r.bold), bool(r.italic), bool(r.underline), bool(getattr(r, "strikethrough", False)),
+            r.foreground, r.background)
+
+
+def _renk(v: Optional[int]) -> Optional[str]:
+    if v is None:
+        return None
+    v &= 0xFFFFFF
+    return "#%06x" % v
+
+
+def _hizala(a: int):
+    return {0: TA_LEFT, 1: TA_CENTER, 2: TA_RIGHT, 3: TA_JUSTIFY}.get(a, TA_LEFT)
+
+
+def _sonraki_durak_hizali(x: float, tabset: List[Tuple[float, int]]):
+    for konum, hiza in tabset:
+        if konum > x + 0.01:
+            return konum, hiza
+    return None
+
+
+def _bosluklari_koru(metin: str) -> str:
+    """ReportLab ardışık boşlukları tek yapar; UDF'te hizalama için çok boşluk kullanılır: tek boşluk dışındakileri NBSP yap."""
+    cikti: List[str] = []
+    i = 0
+    n = len(metin)
+    while i < n:
+        if metin[i] == " ":
+            j = i
+            while j < n and metin[j] == " ":
+                j += 1
+            uzun = j - i
+            cikti.append(" " if (uzun == 1 and i > 0 and j < n) else NBSP * uzun)
+            i = j
+        else:
+            cikti.append(metin[i])
+            i += 1
+    return "".join(cikti)
+
+
+class Cizici:
+    def __init__(self, doc: UDFDocument, gecici: Path):
+        self.doc = doc
+        self.gecici = gecici
+        self._resim_no = 0
+        pf = doc.page_format
+        yatay = pf.paperOrientation == 2
+        self.sayfa = landscape(A4) if yatay else A4
+        self.sol = pf.leftMargin if pf.leftMargin else 42.5
+        self.sag = pf.rightMargin if pf.rightMargin else 28.3
+        self.ust = pf.topMargin if pf.topMargin else 28.3
+        self.alt = pf.bottomMargin if pf.bottomMargin else 28.3
+        self.genislik = self.sayfa[0] - self.sol - self.sag
+        self.uyap_alt = bool(doc.web_id or doc.dogrulama_kodu)
+        if self.uyap_alt:
+            self.alt = max(self.alt, ALT_BILGI_YER)     # UYAP doğrulama alt bilgisi için yer
+
+    # ------------------------------------------------------------------ paragraf
+    def _punto(self, p: Paragraph) -> float:
+        boyutlar = [r.size for r in p.runs if r.size]
+        return max(boyutlar) if boyutlar else 12.0
+
+    def paragraf_isaretle(self, p: Paragraph, sol_baslangic: float = 0.0) -> Tuple[str, float]:
+        """Paragrafı ReportLab işaretlemesine çevirir. Dönüş: (işaretleme, en büyük punto)."""
+        buf = self.doc.content_buffer
+        # 1) run'ları sekme/satır sonu ayraçlarında parçala: (parça, run)
+        jeton: List[Tuple[str, object]] = []
+        for r in p.runs:
+            metin = r.resolve_text(buf)
+            if not metin:
+                continue
+            for parca in _bol(metin):
+                jeton.append((parca, r))
+        # Aynı biçimli komşu metin parçalarını birleştir: ReportLab parça (<font>) sınırında kelimeyi ortadan bölebiliyor
+        # ("Karayazı D." / "lu"); UDF'te bir kelime birden çok run'a bölünmüş olabilir (yazım denetimi/düzenleme izi).
+        birlesik: List[Tuple[str, object]] = []
+        for parca, r in jeton:
+            if birlesik and parca not in ("\t", "\n") and birlesik[-1][0] not in ("\t", "\n") and _stil_anahtari(birlesik[-1][1]) == _stil_anahtari(r):
+                birlesik[-1] = (birlesik[-1][0] + parca, birlesik[-1][1])
+            else:
+                birlesik.append((parca, r))
+        jeton = birlesik
+        x = sol_baslangic + (p.LeftIndent or 0) + (p.FirstLineIndent or 0)
+        sol_x = sol_baslangic + (p.LeftIndent or 0) + (p.Hanging or 0)
+        en_buyuk = 0.0
+        cikti: List[str] = []
+        for k, (parca, r) in enumerate(jeton):
+            fn = font_adi(r.family, r.bold, r.italic)
+            en_buyuk = max(en_buyuk, r.size)
+            if parca == "\t":
+                hedef = _sonraki_durak_hizali(x, p.tabset)
+                if hedef is None:
+                    adv = SEKME_VARSAYILAN
+                else:
+                    durak, hiza = hedef
+                    adv = durak - x
+                    if hiza in (1, 2):    # sağ / orta: sonraki parçanın genişliği kadar geri
+                        w = 0.0
+                        for p2, r2 in jeton[k + 1:]:
+                            if p2 in ("\t", "\n"):
+                                break
+                            w += pdfmetrics.stringWidth(p2, font_adi(r2.family, r2.bold, r2.italic), r2.size)
+                        adv = durak - x - (w if hiza == 1 else w / 2)
+                        if adv < 0.5:
+                            adv = SEKME_VARSAYILAN
+                adv = max(adv, 0.5)
+                # Sekme = NBSP dizisi: tam sayıda normal boşluk + kalan için küçültülmüş tek boşluk (punto hiç büyütülmez,
+                # aksi halde satır yüksekliği/taban çizgisi kayar).
+                bw = pdfmetrics.stringWidth(NBSP, fn, r.size) or r.size * 0.25
+                tam = int(adv // bw)
+                kalan = adv - tam * bw
+                parca_isaret = (NBSP * tam) if tam else ""
+                if kalan > 0.3:
+                    parca_isaret += f'</font><font name="{fn}" size="{kalan / bw * r.size:.3f}">{NBSP}'
+                cikti.append(f'<font name="{fn}" size="{r.size:g}">{parca_isaret}</font>')
+                x += adv
+                continue
+            if parca == "\n":
+                cikti.append("<br/>")
+                x = sol_x
+                continue
+            aci, kapa = [], []
+            ozel = f'<font name="{fn}" size="{r.size:g}"'
+            renk = _renk(r.foreground) if r.foreground is not None else None
+            if renk and renk != "#000000":
+                ozel += f' color="{renk}"'
+            arka = _renk(r.background) if r.background is not None else None
+            if arka and arka != "#ffffff":
+                ozel += f' backColor="{arka}"'
+            ozel += ">"
+            aci.append(ozel)
+            kapa.insert(0, "</font>")
+            if r.underline:
+                aci.append("<u>")
+                kapa.insert(0, "</u>")
+            if r.strikethrough:
+                aci.append("<strike>")
+                kapa.insert(0, "</strike>")
+            cikti.append("".join(aci) + escape(_bosluklari_koru(parca)) + "".join(kapa))
+            x += pdfmetrics.stringWidth(parca, fn, r.size)
+        return "".join(cikti), en_buyuk
+
+    def paragraf_akisi(self, p: Paragraph, genislik: float, sol_baslangic: float = 0.0) -> list:
+        """Bir UDF paragrafı -> flowable listesi."""
+        akis: list = []
+        metin, buyuk = self.paragraf_isaretle(p, sol_baslangic)
+        # paragraf sonundaki satır sonu run'ı metne <br/> eklememeli (stripping: baştaki/sondaki)
+        while metin.endswith("<br/>"):
+            metin = metin[:-5]
+        for img in p.images:
+            f = self._resim(img, genislik)
+            if f is not None:
+                akis.append(f)
+        punto = buyuk or self._satir_sonu_punto(p)
+        ls = p.LineSpacing if (p.LineSpacing and 0 < p.LineSpacing < 3) else 0.0
+        leading = punto * LEADING_ORANI * (1.0 + ls)
+        onde = (p.SpaceBefore or 0)
+        sonda = (p.SpaceAfter or 0)
+        if not metin.strip() or not _gorunur(metin):
+            if not p.images:
+                akis.append(Spacer(1, leading + onde + sonda))
+            return akis
+        stil = ParagraphStyle("udf", fontName=font_adi("Times New Roman", False, False), fontSize=punto, leading=leading,
+                              alignment=_hizala(p.Alignment), leftIndent=(p.LeftIndent or 0) + (p.Hanging or 0), rightIndent=p.RightIndent or 0,
+                              firstLineIndent=(p.FirstLineIndent or 0) - (p.Hanging or 0), spaceBefore=onde, spaceAfter=sonda,
+                              allowWidows=1, allowOrphans=1, splitLongWords=1)
+        akis.append(RLParagraph(metin, stil))
+        return akis
+
+    def _satir_sonu_punto(self, p: Paragraph) -> float:
+        for r in p.runs:
+            if r.size:
+                return r.size
+        return 12.0
+
+    def _resim(self, img: ImageElement, azami: float):
+        try:
+            veri = base64.b64decode(img.image_data)
+            self._resim_no += 1
+            yol = self.gecici / f"r{self._resim_no}.bin"
+            yol.write_bytes(veri)
+            r = RLImage(str(yol))
+            w = img.width or r.imageWidth
+            h = img.height or r.imageHeight
+            if w > azami:
+                h, w = h * azami / w, azami
+            r.drawWidth, r.drawHeight = w, h
+            r.hAlign = "LEFT"
+            return r
+        except Exception:
+            return RLParagraph("[GÖRSEL]", ParagraphStyle("g", fontName=font_adi("Times New Roman", False, False), fontSize=10))
+
+    # -------------------------------------------------------------------- tablo
+    def tablo(self, t: Table) -> Optional[RLTable]:
+        if not t.rows:
+            return None
+        n = max(t.columnCount or 1, max((sum(c.colspan for c in r.cells) for r in t.rows), default=1))
+        gen = [w for w in (t.columnSpans or []) if w and w > 0]
+        if len(gen) == n:
+            toplam = sum(gen)      # columnSpans yüzde (toplam ~100) olarak gelir; orantılı dağıt
+            sutun = [w * self.genislik / toplam for w in gen]
+        else:
+            sutun = [self.genislik / n] * n
+        veri: List[list] = []
+        komut = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+                 ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
+        if t.border in ("borderCell", "border"):
+            komut.append(("GRID", (0, 0), (-1, -1), 0.5, colors.black))
+        elif t.border == "borderTable":
+            komut.append(("BOX", (0, 0), (-1, -1), 0.5, colors.black))
+        ayrilmis = set()
+        for ri, row in enumerate(t.rows):
+            satir: list = []
+            ci = 0
+            for cell in row.cells:
+                while (ri, ci) in ayrilmis:
+                    satir.append("")
+                    ci += 1
+                if ci >= n:
+                    break
+                gen_h = sum(sutun[ci:ci + cell.colspan]) - 6
+                ic: list = []
+                for p in cell.paragraphs:
+                    ic.extend(self.paragraf_akisi(p, gen_h))
+                satir.append(ic or "")
+                if cell.border == "borderCell" and t.border not in ("borderCell", "border"):
+                    komut.append(("BOX", (ci, ri), (ci, ri), 0.5, colors.black))
+                if cell.bgColor is not None:
+                    komut.append(("BACKGROUND", (ci, ri), (ci, ri), colors.HexColor(_renk(cell.bgColor))))
+                if cell.colspan > 1 or cell.rowspan > 1:
+                    komut.append(("SPAN", (ci, ri), (min(ci + cell.colspan - 1, n - 1), ri + cell.rowspan - 1)))
+                    for dr in range(cell.rowspan):
+                        for dc in range(cell.colspan):
+                            if dr or dc:
+                                ayrilmis.add((ri + dr, ci + dc))
+                for _ in range(cell.colspan - 1):
+                    satir.append("")
+                ci += cell.colspan
+            while len(satir) < n:
+                satir.append("")
+            veri.append(satir[:n])
+        tbl = RLTable(veri, colWidths=sutun, repeatRows=0, hAlign="LEFT")
+        tbl.setStyle(TableStyle(komut))
+        return tbl
+
+    # ------------------------------------------------------------ üst/alt bilgi
+    def _ustalt_akis(self, hf) -> list:
+        akis: list = []
+        if hf is None:
+            return akis
+        for p in hf.paragraphs:
+            akis.extend(self.paragraf_akisi(p, self.genislik))
+        return akis
+
+    def _uyap_alt_bilgi(self, canvas) -> None:
+        """UYAP'ın kendi PDF'indeki alt bilgi: ince çizgi, 6 pt doğrulama metni (kod daktilo yazısı), sağda QR, çizgi üstünde n/N."""
+        sw, sh = self.sayfa
+        sol, sag = self.sol, sw - self.sag
+        canvas.saveState()
+        y_cizgi = 40.0
+        canvas.setLineWidth(0.5)
+        canvas.setStrokeColor(colors.black)
+        canvas.line(sol, y_cizgi, sag, y_cizgi)
+        qr_boy = 40.0
+        # doğrulama metni (QR'ın solunda, çizginin altında)
+        if self.doc.web_id:
+            x = sol
+            y = y_cizgi - 8.0
+            parcalar = [("UYAP Bilişim Sistemindeki bu dokümana http://vatandas.uyap.gov.tr adresinden ", "Times New Roman", 6.0),
+                        (self.doc.web_id, "Courier New", 8.0),
+                        (" ile erişebilirsiniz", "Times New Roman", 6.0)]
+            for metin, aile, boyut in parcalar:
+                fn = font_adi(aile, False, False)
+                canvas.setFont(fn, boyut)
+                canvas.drawString(x, y, metin)
+                x += pdfmetrics.stringWidth(metin, fn, boyut)
+        # sayfa numarası n/N (N bilinmiyor: sayfa sonunda ikinci geçişte doldurulur -> yer tutucu)
+        canvas.setFont(font_adi("Arial", False, False), 11)
+        canvas.drawRightString(sag, y_cizgi + 36.0, f"{canvas.getPageNumber()}/{self._toplam_sayfa or '?'}")
+        # QR
+        if self.doc.dogrulama_kodu:
+            try:
+                from reportlab.graphics.barcode import qr
+                from reportlab.graphics.shapes import Drawing
+                from reportlab.graphics import renderPDF
+                w = qr.QrCodeWidget("https://evrakdogrula.uyap.gov.tr/" + self.doc.dogrulama_kodu, barLevel="L", barBorder=0)
+                x0, y0, x1, y1 = w.getBounds()
+                d = Drawing(qr_boy, qr_boy, transform=[qr_boy / (x1 - x0), 0, 0, qr_boy / (y1 - y0), 0, 0])
+                d.add(w)
+                renderPDF.draw(d, canvas, sag - qr_boy, y_cizgi - 16.0)
+            except Exception:
+                pass
+        canvas.restoreState()
+
+    def olustur(self, hedef: Path) -> None:
+        self._toplam_sayfa = 0
+        self._olustur_bir(hedef)
+        if self.uyap_alt and self._toplam_sayfa:       # N artık biliniyor: yeniden çiz
+            self._olustur_bir(hedef)
+
+    def _olustur_bir(self, hedef: Path) -> None:
+        story: list = []
+        for e in self.doc.elements:
+            if isinstance(e, Paragraph):
+                story.extend(self.paragraf_akisi(e, self.genislik))
+            elif isinstance(e, Table):
+                tb = self.tablo(e)
+                if tb is not None:
+                    story.append(tb)
+            elif isinstance(e, PageBreak):
+                if e.etkin:                      # editör etkisiz page-break'te sayfa kesmez (bkz. PageBreak.etkin)
+                    # Spacer: yeni sayfa boş kalsa da sayılır (editör sondaki ve ardışık kesmede boş sayfa üretir; ölçüldü).
+                    story.extend([RLPageBreak(), Spacer(1, 0.01)])
+            elif isinstance(e, ImageElement):
+                f = self._resim(e, self.genislik)
+                if f is not None:
+                    story.append(f)
+        if not story:
+            story.append(Spacer(1, 12))
+        ust = self._ustalt_akis(self.doc.header)
+        alt = self._ustalt_akis(self.doc.footer)
+        pf = self.doc.page_format
+        sayfa = self.sayfa
+        genislik = self.genislik
+        sol = self.sol
+
+        def ciz_ustalt(canvas, _d):
+            canvas.saveState()
+            y = sayfa[1] - 20
+            baslik_var = canvas.getPageNumber() >= (self.doc.header.start_page if self.doc.header else 1)
+            for f in (ust if baslik_var else []):
+                w, h = f.wrap(genislik, sayfa[1])
+                y -= h
+                f.drawOn(canvas, sol, y)
+            # UYAP alt bilgisi varsa belgenin kendi alt bilgi paragrafları (ör. 'Bu Evrak, 5070 Sayılı…') çizginin üstüne gelir
+            y = 46.0 if self.uyap_alt else 20
+            gen_alt = genislik - 48 if self.uyap_alt else genislik
+            for f in reversed(alt):
+                w, h = f.wrap(gen_alt, sayfa[1])
+                f.drawOn(canvas, sol, y)
+                y += h
+            canvas.restoreState()
+            if self.uyap_alt:
+                self._uyap_alt_bilgi(canvas)
+
+        d = BaseDocTemplate(str(hedef), pagesize=sayfa, leftMargin=self.sol, rightMargin=self.sag, topMargin=self.ust,
+                            bottomMargin=self.alt, title="", author="")
+        cerceve = Frame(self.sol, self.alt, self.genislik, sayfa[1] - self.ust - self.alt, leftPadding=0, rightPadding=0,
+                        topPadding=0, bottomPadding=0, id="f")
+        d.addPageTemplates([PageTemplate(id="p", frames=[cerceve], onPage=ciz_ustalt)])
+        d.build(story)
+        if self.uyap_alt:
+            self._toplam_sayfa = d.page
+
+
+def _bol(metin: str):
+    """Metni '\\t' ve '\\n' ayraçlarında böler; ayraçlar kendi parçası olur."""
+    cikti: List[str] = []
+    tampon: List[str] = []
+    for ch in metin:
+        if ch in "\t\n":
+            if tampon:
+                cikti.append("".join(tampon))
+                tampon = []
+            cikti.append(ch)
+        elif ch == "\r":
+            continue
+        else:
+            tampon.append(ch)
+    if tampon:
+        cikti.append("".join(tampon))
+    return cikti
+
+
+def _gorunur(isaret: str) -> bool:
+    """İşaretleme yalnız boşluk/NBSP/sekme/etiketten mi oluşuyor? (boş paragraf = yalnız satır yüksekliği)"""
+    import re
+    if "<u>" in isaret and (NBSP in isaret or " " in isaret):
+        return True          # altı çizili boşluk = doldurma çizgisi
+    duz = re.sub(r"<[^>]+>", "", isaret).replace(NBSP, "").replace("&nbsp;", "").strip()
+    return bool(duz)
+
+
+def udf_pdf_olustur(doc: UDFDocument, hedef: Path) -> None:
+    with tempfile.TemporaryDirectory(prefix="udfpdf_") as g:
+        Cizici(doc, Path(g)).olustur(Path(hedef))

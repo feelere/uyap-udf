@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+*.pdf
+*.docx
+# Gerçek belgeler depoya girmez / never commit real documents
+*.udf
+!examples/ornek_dilekce.udf

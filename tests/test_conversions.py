@@ -1,0 +1,116 @@
+# -*- coding: utf-8 -*-
+"""Dönüşüm hatalarına karşı gerileme testleri (yalnız uydurma, sentetik metin).
+
+Regression tests for conversion bugs (synthetic, made-up text only):
+- DOCX → UDF used to emit paragraphs without the trailing line-break run (strict validation failed),
+- Word headings lost their emphasis,
+- UDF → DOCX leaked the paragraph "\\n" into every paragraph,
+- UDF → Markdown emitted a blank header row for tables and broke bold markers around line breaks.
+"""
+from pathlib import Path
+
+import pytest
+
+import uyap_udf as U
+from uyap_udf.writer import IKI_YANA, ORTA, Paragraf, Parca
+
+docx = pytest.importorskip("docx")
+
+TURKCE = "Çağrı Şükrü Işıl İĞÜŞÖÇ ığüşöç âîû “tırnak” ’kesme’ — €"
+
+
+def _ornek_docx(yol: Path) -> Path:
+    d = docx.Document()
+    d.add_heading("ÖRNEK İSTİNAF BAŞVURU DİLEKÇESİ", level=1)
+    d.add_paragraph(TURKCE)
+    p = d.add_paragraph("Satır bir")
+    p.add_run().add_break()          # <w:br/> paragraf içi satır sonu
+    p.add_run("satır iki")
+    t = d.add_table(rows=2, cols=2)
+    t.cell(0, 0).text, t.cell(0, 1).text = "Taraf", "Ad Soyad"
+    t.cell(1, 0).text, t.cell(1, 1).text = "Davacı", "Deneme Örnekoğlu"
+    d.add_paragraph("")
+    d.add_paragraph("Son paragraf")
+    d.save(str(yol))
+    return yol
+
+
+def test_docx_to_udf_passes_strict_validation(tmp_path: Path):
+    udf = tmp_path / "a.udf"
+    assert U.from_docx(_ornek_docx(tmp_path / "a.docx"), udf)
+    r = U.validate(udf, siki=True)
+    assert r.gecerli, r.hatalar
+
+
+def test_docx_to_udf_keeps_turkish_text_table_and_heading(tmp_path: Path):
+    udf = tmp_path / "a.udf"
+    U.from_docx(_ornek_docx(tmp_path / "a.docx"), udf)
+    doc, err = U.parse(udf)
+    assert err is None
+    metin = U.to_plain_text(doc)
+    assert TURKCE in metin and "Deneme Örnekoğlu" in metin and "Satır bir satır iki" in metin
+    tablolar = [e for e in doc.elements if isinstance(e, U.Table)]
+    assert len(tablolar) == 1 and tablolar[0].columnCount == 2
+    baslik = doc.elements[0]
+    assert all(r.bold for r in baslik.runs if r.length > 1)
+    assert max(r.size or 0 for r in baslik.runs) >= 16
+
+
+def test_udf_to_docx_has_no_stray_newlines(tmp_path: Path):
+    udf = U.write([Paragraf.duz("Birinci ğüş"), Paragraf.duz(""), Paragraf.duz("İkinci ÇÖİ")], tmp_path / "s.udf")
+    assert U.to_docx(udf, tmp_path / "s.docx")
+    metinler = [p.text for p in docx.Document(str(tmp_path / "s.docx")).paragraphs]
+    assert metinler == ["Birinci ğüş", "", "İkinci ÇÖİ"]
+
+
+def test_docx_udf_docx_roundtrip_preserves_turkish(tmp_path: Path):
+    udf, geri = tmp_path / "a.udf", tmp_path / "geri.docx"
+    U.from_docx(_ornek_docx(tmp_path / "a.docx"), udf)
+    assert U.to_docx(udf, geri)
+    d = docx.Document(str(geri))
+    assert TURKCE in [p.text for p in d.paragraphs]
+    assert d.tables[0].cell(1, 1).text == "Deneme Örnekoğlu"
+
+
+def test_markdown_table_uses_first_row_as_header(tmp_path: Path):
+    udf = tmp_path / "a.udf"
+    U.from_docx(_ornek_docx(tmp_path / "a.docx"), udf)
+    md = U.to_markdown(udf)
+    assert "| Taraf | Ad Soyad |\n| --- | --- |\n| Davacı | Deneme Örnekoğlu |" in md
+    assert "|   |" not in md
+
+
+def test_markdown_bold_markers_wrap_text_not_newlines(tmp_path: Path):
+    ps = [Paragraf([Parca("DAVACI", kalin=True), Parca("\t: Deneme Örnekoğlu")]),
+          Paragraf.duz("ÖRNEK MAHKEMESİ'NE", ORTA, kalin=True),
+          Paragraf([Parca("Vurgu", italik=True), Parca(" ve "), Parca("kalın", kalin=True)], IKI_YANA)]
+    md = U.to_markdown(U.write(ps, tmp_path / "m.udf"))
+    assert "**DAVACI**" in md and "*Vurgu* ve **kalın**" in md
+    assert '<div align="center">\n\n**ÖRNEK MAHKEMESİ' in md and "NE**\n\n</div>" in md
+    assert "\n**" not in md.replace("\n\n**", "") and "**\n" not in md.replace("**\n\n", "")
+
+
+def test_pdf_keeps_turkish_glyphs(tmp_path: Path):
+    pytest.importorskip("reportlab")
+    pypdf = pytest.importorskip("pypdf")
+    from uyap_udf.render import font_adi
+    if font_adi("Times New Roman", False, False).startswith("Helvetica"):
+        pytest.skip("no TrueType font with Turkish glyphs installed (install fonts-liberation)")
+    udf = U.write([Paragraf.duz(TURKCE)], tmp_path / "p.udf")
+    U.to_pdf(udf, tmp_path / "p.pdf")
+    metin = pypdf.PdfReader(str(tmp_path / "p.pdf")).pages[0].extract_text()
+    for harf in "ğşıİĞŞ":
+        assert harf in metin
+
+
+def test_cli_roundtrip(tmp_path: Path, capsys):
+    from uyap_udf.cli import main
+    kaynak = tmp_path / "girdi.txt"
+    kaynak.write_text("ÖRNEK BAŞLIK\n\n\tGövde: ğüşıöç\n", encoding="utf-8")
+    assert main(["from-text", str(kaynak), str(tmp_path / "c.udf")]) == 0
+    assert main(["check", "--strict", str(tmp_path / "c.udf")]) == 0
+    capsys.readouterr()
+    assert main(["text", str(tmp_path / "c.udf")]) == 0
+    assert capsys.readouterr().out == "ÖRNEK BAŞLIK\n\n\tGövde: ğüşıöç\n"
+    (tmp_path / "bozuk.udf").write_bytes(b"zip degil")
+    assert main(["check", str(tmp_path / "bozuk.udf")]) == 1

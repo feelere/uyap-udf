@@ -1,0 +1,163 @@
+# -*- coding: utf-8 -*-
+"""UDF document data models.
+
+These models represent the full structure of a UYAP UDF document,
+including content buffer, elements (paragraphs, tables, images, etc.),
+page properties, and styles.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import List, Optional, Tuple
+
+
+@dataclass
+class TextRun:
+    """A formatted text segment referencing the content buffer."""
+    start_offset: int
+    length: int
+    family: str = "Times New Roman"
+    size: float = 12.0
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    strikethrough: bool = False
+    foreground: Optional[int] = None
+    background: Optional[int] = None
+    style: Optional[str] = None
+    # Buffer'a başvurmayan <tab>/<space> öğeleri için sabit metin ("	" / " "); None ise buffer'dan okunur.
+    literal: Optional[str] = None
+    # <field fieldName=...>: alan adı. Değer belgenin <data> bölümündedir (UYAP Editör onu gösterir); literal'e konur.
+    field_name: Optional[str] = None
+    kind: str = "content"   # content | field | space | tab
+
+    def resolve_text(self, content_buffer: str) -> str:
+        if self.literal is not None:
+            return self.literal
+        return content_buffer[self.start_offset:self.start_offset + self.length]
+
+
+@dataclass
+class ImageElement:
+    """An embedded image within a paragraph."""
+    image_data: str  # base64-encoded
+    width: Optional[float] = None
+    height: Optional[float] = None
+    description: str = ""
+
+
+@dataclass
+class Paragraph:
+    """A document paragraph with alignment, indentation, and runs."""
+    Alignment: int = 0  # 0=left, 1=center, 2=right, 3=justify
+    LeftIndent: float = 0.0
+    RightIndent: float = 0.0
+    FirstLineIndent: float = 0.0
+    LineSpacing: float = 0.0   # UDF'te EK satır aralığı oranı (0.0 = tek, 0.3 = %130)
+    SpaceBefore: float = 0.0   # UDF: SpaceAbove
+    SpaceAfter: float = 0.0    # UDF: SpaceBelow
+    Hanging: float = 0.0       # asılı girinti: 2. ve sonraki satırlar LeftIndent+Hanging'den başlar
+    Bulleted: bool = False
+    Numbered: bool = False
+    ListLevel: int = 0
+    ListId: str = ""
+    runs: List[TextRun] = field(default_factory=list)
+    images: List[ImageElement] = field(default_factory=list)
+    spaces: int = 0
+    # TabSet="55.0:0:0,247.0:0:0" -> [(konum_pt, hizalama)]; Swing'de son duraktan sonra her sekme 5 birim ilerler.
+    tabset: List[Tuple[float, int]] = field(default_factory=list)
+    resolver: str = ""
+
+    def collect_text(self, content_buffer: str) -> str:
+        parts: List[str] = []
+        for run in self.runs:
+            parts.append(run.resolve_text(content_buffer))
+        parts.append(" " * self.spaces)
+        return "".join(parts)
+
+
+@dataclass
+class Cell:
+    """A table cell containing paragraphs."""
+    paragraphs: List[Paragraph] = field(default_factory=list)
+    colspan: int = 1
+    rowspan: int = 1
+    bgColor: Optional[int] = None
+    vAlign: str = "top"
+    border: Optional[str] = None   # hücreye özgü: borderCell | borderNone
+
+
+@dataclass
+class Row:
+    """A table row containing cells."""
+    cells: List[Cell] = field(default_factory=list)
+    height: Optional[float] = None
+
+
+@dataclass
+class Table:
+    """A document table."""
+    columnCount: int = 1
+    columnSpans: List[float] = field(default_factory=list)
+    border: str = "borderCell"
+    rows: List[Row] = field(default_factory=list)
+    tableName: str = ""
+
+
+@dataclass
+class PageBreak:
+    """A page break element.
+
+    etkin (editör davranışı): UYAP Doküman Editörü <page-break>'i yalnız içinde uzunluğu > 0 bir <content>
+    varsa sayfa sonu sayar (o içerik görünmez); boş <page-break/> ya da sıfır uzunluklu içerik yok sayılır.
+    """
+    etkin: bool = True
+
+
+@dataclass
+class HeaderFooter:
+    """Header or footer with paragraphs."""
+    paragraphs: List[Paragraph] = field(default_factory=list)
+    background: Optional[int] = None
+    foreground: Optional[int] = None
+    start_page: int = 1
+
+
+@dataclass
+class PageFormat:
+    """Page layout properties."""
+    mediaSizeName: str = "A4"
+    leftMargin: float = 42.5
+    rightMargin: float = 28.3
+    topMargin: float = 14.2
+    bottomMargin: float = 14.2
+    paperOrientation: int = 1  # 1=portrait, 2=landscape
+
+
+@dataclass
+class StyleDef:
+    """A named style definition."""
+    name: str
+    family: str = "Dialog"
+    size: float = 12.0
+    bold: bool = False
+    italic: bool = False
+    foreground: Optional[int] = None
+    background: Optional[int] = None
+    parent: Optional[str] = None
+
+
+@dataclass
+class UDFDocument:
+    """Complete parsed UDF document."""
+    content_buffer: str = ""
+    page_format: PageFormat = field(default_factory=PageFormat)
+    header: Optional[HeaderFooter] = None
+    footer: Optional[HeaderFooter] = None
+    elements: List = field(default_factory=list)  # Paragraph | Table | PageBreak
+    styles: List[StyleDef] = field(default_factory=list)
+    bg_image_data: Optional[str] = None
+    field_data: dict = field(default_factory=dict)   # <data> bölümü: alan adı -> değer
+    web_id: str = ""            # UYAP webID (alt bilgi metni)
+    dogrulama_kodu: str = ""    # documentproperties.xml uyapdogrulamakodu (QR adresi)
+    format_id: str = "1.8"
