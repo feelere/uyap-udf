@@ -24,7 +24,9 @@ masaüstü programı olarak dağıtılır. `uyap-udf` biçimi saf Python ile oku
 | UDF → DOCX | `to_docx` | `uyap-udf docx belge.udf belge.docx` |
 | DOCX → UDF (başlıklar, tablolar, resimler) | `from_docx` | `uyap-udf from-docx belge.docx belge.udf` |
 | Metin / paragraflar → editörde açılan UDF | `udf_yaz` | `uyap-udf from-text metin.txt belge.udf` |
-| Yapı doğrulama (olağan / sıkı) | `udf_dogrula` | `uyap-udf check belge.udf --strict` |
+| İşaretli metin (`**kalın**`, `__altı çizili__`, `~~italik~~`, `[ORTA]`) → UDF | `isaretli_paragraflar` | `uyap-udf from-text --markup metin.txt belge.udf` |
+| Var olan UDF'de düz kesmeyi (') tipografik kesmeye (’) çevirme | `udf_kesme_duzelt` | `uyap-udf apostrophes eski.udf yeni.udf` |
+| Yapı doğrulama (olağan / sıkı, birden çok dosya) | `udf_dogrula` | `uyap-udf check *.udf --strict` |
 
 ### Kurulum
 
@@ -56,7 +58,19 @@ to_pdf("dilekce.udf", "dilekce.pdf")
 
 Örnek dosya: `python examples/make_sample.py` → `examples/ornek_dilekce.udf` (tamamen uydurma metin).
 
+`python -m uyap_udf …` de aynı komutları çalıştırır. Kitaplık tür ipuçlarıyla gelir (`py.typed`).
+
+### Güvenilmeyen dosyalar
+
+UYAP'tan ya da başkasından gelen dosyalar için: `content.xml` boyut sınırıyla okunur (zip bombası; varsayılan
+256 MiB, `UYAP_UDF_MAX_XML_BYTES` ile değişir), `<!DOCTYPE>`/`<!ENTITY>` içeren XML reddedilir (XXE, varlık
+genişletme), `parse_udf` hiçbir girdide istisna fırlatmaz, `(None, "hata")` döner. Testlerde 250 rastgele Türkçe belge
+gidiş-dönüş ve bozuk girdi örnekleri koşar. Açık bildirmek için: [SECURITY.md](SECURITY.md).
+
 ### UDF biçimi notları
+
+Ayrıntılı not: [docs/FORMAT.md](docs/FORMAT.md).
+
 
 - UDF bir ZIP arşividir; içinde `content.xml` (e-imzalı belgede ayrıca `sign.sgn`) bulunur.
 - `<template format_id="1.8">` altında belgenin **tüm metni** tek bir `<content><![CDATA[…]]></content>` içindedir.
@@ -115,7 +129,10 @@ uyap-udf pdf   petition.udf petition.pdf
 uyap-udf docx  petition.udf petition.docx
 uyap-udf from-docx draft.docx draft.udf
 uyap-udf from-text draft.txt  draft.udf
-uyap-udf check petition.udf --strict      # exit code 1 if invalid
+uyap-udf from-text --markup draft.txt draft.udf   # **bold** __underline__ ~~italic~~ [ORTA]
+uyap-udf apostrophes old.udf new.udf      # ANKARA'NIN -> ANKARA’NIN (refuses e-signed files)
+uyap-udf check *.udf --strict             # exit code 1 if any file is invalid
+python -m uyap_udf text petition.udf
 ```
 
 ```python
@@ -131,7 +148,17 @@ print(U.validate("new.udf", siki=True).gecerli)       # strict structural check
 The public API keeps its original Turkish names (`udf_yaz`, `udf_dogrula`, `Paragraf`, `Parca`, …) with English
 aliases (`write`, `validate`, `Para`, `Run`, `parse`, `to_plain_text`, `to_pdf`, `to_docx`, `from_docx`, `to_markdown`).
 
+### Untrusted input
+
+`content.xml` is read with a size cap (ZIP bombs; 256 MiB by default, `UYAP_UDF_MAX_XML_BYTES`), XML containing
+`<!DOCTYPE>`/`<!ENTITY>` is rejected (XXE, entity expansion), and `parse_udf` never raises — it returns
+`(None, "error")`. The test-suite includes 250 random Turkish round-trips and hostile inputs. Report issues privately:
+[SECURITY.md](SECURITY.md).
+
 ### Format notes
+
+Full notes: [docs/FORMAT.md](docs/FORMAT.md).
+
 
 A UDF is a ZIP holding `content.xml` (plus `sign.sgn` when e-signed). The whole text lives in a single CDATA block;
 `<paragraph>`/`<table>` elements reference it through `startOffset`/`length` runs counted in UTF-16 code units (so the
@@ -145,4 +172,5 @@ Not affiliated with UYAP or the Turkish Ministry of Justice; the format was infe
 close to, not pixel-identical with, the editor. E-signatures are neither verified nor produced. Strict validation is
 not a guarantee that the editor will open a file. DOCX lists, footnotes and text boxes are flattened.
 
-Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md). License: [MIT](LICENSE).
+Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md) (synthetic data only; CI runs a personal-data guard,
+`tools/pii_scan.py`). Changes: [CHANGELOG.md](CHANGELOG.md). License: [MIT](LICENSE).
