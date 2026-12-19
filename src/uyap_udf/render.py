@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """UDF -> PDF: UYAP Doküman Editörü'ndeki görünüme yakın çizim (ReportLab).
 
 Saf Python çizicidir; editörün kendisi değildir, piksel eşliği iddia etmez. Alan değerleri (form alanları) belgenin
@@ -17,19 +16,20 @@ from __future__ import annotations
 import base64
 import os
 import tempfile
-from io import BytesIO
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (BaseDocTemplate, Frame, Image as RLImage, PageBreak as RLPageBreak, PageTemplate,
-                                Paragraph as RLParagraph, Spacer, Table as RLTable, TableStyle)
-from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import BaseDocTemplate, Frame, PageTemplate, Spacer, TableStyle
+from reportlab.platypus import Image as RLImage
+from reportlab.platypus import PageBreak as RLPageBreak
+from reportlab.platypus import Paragraph as RLParagraph
+from reportlab.platypus import Table as RLTable
 
 from .models import ImageElement, PageBreak, Paragraph, Table, UDFDocument
 
@@ -67,16 +67,15 @@ _YEDEK_DOSYALAR = {
 
 def _font_dizinleri() -> list:
     """Aranacak yazı tipi dizinleri; UYAP_UDF_FONT_DIR (os.pathsep ile ayrılmış) önce gelir."""
-    import os
     ek = [Path(x) for x in os.environ.get("UYAP_UDF_FONT_DIR", "").split(os.pathsep) if x]
     return ek + [Path(r"C:\Windows\Fonts"), Path("/usr/share/fonts/truetype/msttcorefonts"),
                  Path("/usr/share/fonts/truetype/liberation"), Path("/usr/share/fonts/truetype/liberation2"),
                  Path("/usr/share/fonts/truetype/dejavu"), Path("/usr/share/fonts/liberation"),
                  Path("/usr/share/fonts/dejavu"), Path("/Library/Fonts"), Path.home() / "Library/Fonts"]
-_kayitli: Dict[Tuple[str, bool, bool], str] = {}
+_kayitli: dict[tuple[str, bool, bool], str] = {}
 
 
-def _font_bul(dosya: str) -> Optional[Path]:
+def _font_bul(dosya: str) -> Path | None:
     for d in _font_dizinleri():
         p = d / dosya
         if p.exists():
@@ -113,18 +112,18 @@ def _stil_anahtari(r) -> tuple:
             r.foreground, r.background)
 
 
-def _renk(v: Optional[int]) -> Optional[str]:
+def _renk(v: int | None) -> str | None:
     if v is None:
         return None
     v &= 0xFFFFFF
-    return "#%06x" % v
+    return f"#{v:06x}"
 
 
 def _hizala(a: int):
     return {0: TA_LEFT, 1: TA_CENTER, 2: TA_RIGHT, 3: TA_JUSTIFY}.get(a, TA_LEFT)
 
 
-def _sonraki_durak_hizali(x: float, tabset: List[Tuple[float, int]]):
+def _sonraki_durak_hizali(x: float, tabset: list[tuple[float, int]]):
     for konum, hiza in tabset:
         if konum > x + 0.01:
             return konum, hiza
@@ -133,7 +132,7 @@ def _sonraki_durak_hizali(x: float, tabset: List[Tuple[float, int]]):
 
 def _bosluklari_koru(metin: str) -> str:
     """ReportLab ardışık boşlukları tek yapar; UDF'te hizalama için çok boşluk kullanılır: tek boşluk dışındakileri NBSP yap."""
-    cikti: List[str] = []
+    cikti: list[str] = []
     i = 0
     n = len(metin)
     while i < n:
@@ -172,11 +171,11 @@ class Cizici:
         boyutlar = [r.size for r in p.runs if r.size]
         return max(boyutlar) if boyutlar else 12.0
 
-    def paragraf_isaretle(self, p: Paragraph, sol_baslangic: float = 0.0) -> Tuple[str, float]:
+    def paragraf_isaretle(self, p: Paragraph, sol_baslangic: float = 0.0) -> tuple[str, float]:
         """Paragrafı ReportLab işaretlemesine çevirir. Dönüş: (işaretleme, en büyük punto)."""
         buf = self.doc.content_buffer
         # 1) run'ları sekme/satır sonu ayraçlarında parçala: (parça, run)
-        jeton: List[Tuple[str, object]] = []
+        jeton: list[tuple[str, object]] = []
         for r in p.runs:
             metin = r.resolve_text(buf)
             if not metin:
@@ -185,7 +184,7 @@ class Cizici:
                 jeton.append((parca, r))
         # Aynı biçimli komşu metin parçalarını birleştir: ReportLab parça (<font>) sınırında kelimeyi ortadan bölebiliyor
         # ("Karayazı D." / "lu"); UDF'te bir kelime birden çok run'a bölünmüş olabilir (yazım denetimi/düzenleme izi).
-        birlesik: List[Tuple[str, object]] = []
+        birlesik: list[tuple[str, object]] = []
         for parca, r in jeton:
             if birlesik and parca not in ("\t", "\n") and birlesik[-1][0] not in ("\t", "\n") and _stil_anahtari(birlesik[-1][1]) == _stil_anahtari(r):
                 birlesik[-1] = (birlesik[-1][0] + parca, birlesik[-1][1])
@@ -195,7 +194,7 @@ class Cizici:
         x = sol_baslangic + (p.LeftIndent or 0) + (p.FirstLineIndent or 0)
         sol_x = sol_baslangic + (p.LeftIndent or 0) + (p.Hanging or 0)
         en_buyuk = 0.0
-        cikti: List[str] = []
+        cikti: list[str] = []
         for k, (parca, r) in enumerate(jeton):
             fn = font_adi(r.family, r.bold, r.italic)
             en_buyuk = max(en_buyuk, r.size)
@@ -303,7 +302,7 @@ class Cizici:
             return RLParagraph("[GÖRSEL]", ParagraphStyle("g", fontName=font_adi("Times New Roman", False, False), fontSize=10))
 
     # -------------------------------------------------------------------- tablo
-    def tablo(self, t: Table) -> Optional[RLTable]:
+    def tablo(self, t: Table) -> RLTable | None:
         if not t.rows:
             return None
         n = max(t.columnCount or 1, max((sum(c.colspan for c in r.cells) for r in t.rows), default=1))
@@ -313,7 +312,7 @@ class Cizici:
             sutun = [w * self.genislik / toplam for w in gen]
         else:
             sutun = [self.genislik / n] * n
-        veri: List[list] = []
+        veri: list[list] = []
         komut = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
                  ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
         if t.border in ("borderCell", "border"):
@@ -392,9 +391,9 @@ class Cizici:
         # QR
         if self.doc.dogrulama_kodu:
             try:
+                from reportlab.graphics import renderPDF
                 from reportlab.graphics.barcode import qr
                 from reportlab.graphics.shapes import Drawing
-                from reportlab.graphics import renderPDF
                 w = qr.QrCodeWidget("https://evrakdogrula.uyap.gov.tr/" + self.doc.dogrulama_kodu, barLevel="L", barBorder=0)
                 x0, y0, x1, y1 = w.getBounds()
                 d = Drawing(qr_boy, qr_boy, transform=[qr_boy / (x1 - x0), 0, 0, qr_boy / (y1 - y0), 0, 0])
@@ -431,7 +430,6 @@ class Cizici:
             story.append(Spacer(1, 12))
         ust = self._ustalt_akis(self.doc.header)
         alt = self._ustalt_akis(self.doc.footer)
-        pf = self.doc.page_format
         sayfa = self.sayfa
         genislik = self.genislik
         sol = self.sol
@@ -467,8 +465,8 @@ class Cizici:
 
 def _bol(metin: str):
     """Metni '\\t' ve '\\n' ayraçlarında böler; ayraçlar kendi parçası olur."""
-    cikti: List[str] = []
-    tampon: List[str] = []
+    cikti: list[str] = []
+    tampon: list[str] = []
     for ch in metin:
         if ch in "\t\n":
             if tampon:

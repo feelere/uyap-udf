@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Advanced tests: complex UDF structure parsing, validation, PDF/TXT generation."""
 import shutil
 import tempfile
@@ -7,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from uyap_udf.models import Paragraph, Table, PageBreak
-from uyap_udf.parser import parse_udf, validate_udf_structure, udf_content_to_plain_text
+from uyap_udf.models import Table
+from uyap_udf.parser import parse_udf, udf_content_to_plain_text, validate_udf_structure
 
 
 @pytest.fixture
@@ -144,8 +143,9 @@ class TestComplexUDFParsing:
 
 class TestDocxRoundtrip:
     def test_docx_to_udf(self, tmp):
-        from uyap_udf.docx_import import docx_to_udf
         from docx import Document
+
+        from uyap_udf.docx_import import docx_to_udf
 
         doc = Document()
         doc.add_heading("Test", level=1)
@@ -183,9 +183,10 @@ class TestDocxRoundtrip:
         assert len(md) > 10
 
     def test_roundtrip(self, tmp):
-        from uyap_udf.docx_import import docx_to_udf
-        from uyap_udf.docx_export import udf_to_docx
         from docx import Document
+
+        from uyap_udf.docx_export import udf_to_docx
+        from uyap_udf.docx_import import docx_to_udf
 
         doc = Document()
         p = doc.add_paragraph("Roundtrip test")

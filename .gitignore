@@ -11,3 +11,9 @@ venv/
 # Gerçek belgeler depoya girmez / never commit real documents
 *.udf
 !examples/ornek_dilekce.udf
+.yerel/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.ruff_cache/

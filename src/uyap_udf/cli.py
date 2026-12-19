@@ -5,14 +5,26 @@
   uyap-udf pdf    belge.udf belge.pdf     PDF
   uyap-udf docx   belge.udf belge.docx    DOCX
   uyap-udf from-docx belge.docx belge.udf DOCX → UDF
-  uyap-udf from-text metin.txt belge.udf  düz metin → UDF
-  uyap-udf check  belge.udf [--strict]    yapı doğrulama / structural validation (exit 1 on error)
+  uyap-udf from-text metin.txt belge.udf  düz metin → UDF (--markup: **kalın** __altı çizili__ ~~italik~~ [ORTA])
+  uyap-udf apostrophes kaynak.udf hedef.udf  ek ayıran ' → ’ (yeni dosyaya; e-imzalı dosya reddedilir)
+  uyap-udf check  a.udf [b.udf ...] [--strict]  yapı doğrulama / validation (exit 1 on error)
 """
 import argparse
 import sys
 from pathlib import Path
 
-from . import from_docx, parse_udf, to_docx, to_markdown, to_pdf, udf_content_to_plain_text, udf_dogrula, udf_yaz
+from . import (
+    from_docx,
+    isaretli_paragraflar,
+    parse_udf,
+    to_docx,
+    to_markdown,
+    to_pdf,
+    udf_content_to_plain_text,
+    udf_dogrula,
+    udf_kesme_duzelt,
+    udf_yaz,
+)
 
 
 def main(argv=None) -> int:
@@ -25,12 +37,15 @@ def main(argv=None) -> int:
     alt = ap.add_subparsers(dest="komut", required=True)
     for ad in ("text", "md"):
         alt.add_parser(ad).add_argument("udf", type=Path)
-    for ad in ("pdf", "docx", "from-docx", "from-text"):
+    for ad in ("pdf", "docx", "from-docx", "from-text", "apostrophes"):
         p = alt.add_parser(ad)
         p.add_argument("kaynak", type=Path)
         p.add_argument("hedef", type=Path)
+        if ad == "from-text":
+            p.add_argument("--markup", action="store_true", help="**kalın** __altı çizili__ ~~italik~~ [ORTA] [SAĞ]")
+            p.add_argument("--force", action="store_true", help="overwrite target")
     c = alt.add_parser("check")
-    c.add_argument("udf", type=Path)
+    c.add_argument("udf", type=Path, nargs="+")
     c.add_argument("--strict", action="store_true")
     x = ap.parse_args(argv)
     if x.komut == "text":
@@ -48,15 +63,21 @@ def main(argv=None) -> int:
     elif x.komut == "from-docx":
         return 0 if from_docx(x.kaynak, x.hedef) else 1
     elif x.komut == "from-text":
-        udf_yaz(x.kaynak.read_text(encoding="utf-8"), x.hedef)
+        metin = x.kaynak.read_text(encoding="utf-8")
+        udf_yaz(isaretli_paragraflar(metin) if x.markup else metin, x.hedef, uzerine_yaz=x.force)
+    elif x.komut == "apostrophes":
+        print(udf_kesme_duzelt(x.kaynak, x.hedef))
     elif x.komut == "check":
-        r = udf_dogrula(x.udf, siki=x.strict)
-        for h in r.hatalar:
-            print("HATA/ERROR:", h)
-        for u in r.uyarilar:
-            print("UYARI/WARNING:", u)
-        print("geçerli / valid" if r.gecerli else "geçersiz / invalid")
-        return 0 if r.gecerli else 1
+        kod = 0
+        for yol in x.udf:
+            r = udf_dogrula(yol, siki=x.strict)
+            print(f"{yol}: " + ("geçerli / valid" if r.gecerli else "geçersiz / invalid"))
+            for h in r.hatalar:
+                print("  HATA/ERROR:", h)
+            for u in r.uyarilar:
+                print("  UYARI/WARNING:", u)
+            kod = kod or (0 if r.gecerli else 1)
+        return kod
     return 0
 
 

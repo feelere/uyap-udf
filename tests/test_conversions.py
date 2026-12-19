@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Dönüşüm hatalarına karşı gerileme testleri (yalnız uydurma, sentetik metin).
 
 Regression tests for conversion bugs (synthetic, made-up text only):
@@ -86,7 +85,7 @@ def test_markdown_bold_markers_wrap_text_not_newlines(tmp_path: Path):
           Paragraf([Parca("Vurgu", italik=True), Parca(" ve "), Parca("kalın", kalin=True)], IKI_YANA)]
     md = U.to_markdown(U.write(ps, tmp_path / "m.udf"))
     assert "**DAVACI**" in md and "*Vurgu* ve **kalın**" in md
-    assert '<div align="center">\n\n**ÖRNEK MAHKEMESİ' in md and "NE**\n\n</div>" in md
+    assert '<div align="center">\n\n**ÖRNEK MAHKEMESİ’NE**\n\n</div>' in md
     assert "\n**" not in md.replace("\n\n**", "") and "**\n" not in md.replace("**\n\n", "")
 
 
@@ -114,3 +113,18 @@ def test_cli_roundtrip(tmp_path: Path, capsys):
     assert capsys.readouterr().out == "ÖRNEK BAŞLIK\n\n\tGövde: ğüşıöç\n"
     (tmp_path / "bozuk.udf").write_bytes(b"zip degil")
     assert main(["check", str(tmp_path / "bozuk.udf")]) == 1
+
+
+def test_docx_content_controls_are_not_dropped(tmp_path: Path):
+    """Word içerik denetimi (w:sdt) içindeki paragraf UDF'ye taşınmalı (şablonlarda yaygın)."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+    d = docx.Document()
+    d.add_paragraph("Önce")
+    sdt = parse_xml(f'<w:sdt {nsdecls("w")}><w:sdtContent><w:p><w:r><w:t>Alan içi ğüş</w:t></w:r></w:p>'
+                    '</w:sdtContent></w:sdt>')
+    d.element.body.insert(1, sdt)
+    d.save(str(tmp_path / "s.docx"))
+    assert U.from_docx(tmp_path / "s.docx", tmp_path / "s.udf")
+    doc, _ = U.parse(tmp_path / "s.udf")
+    assert U.to_plain_text(doc).split("\n")[:2] == ["Önce", "Alan içi ğüş"]

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """UDF yapı doğrulayıcı (çevrimdışı, salt okunur).
 
 İki düzey:
@@ -24,11 +23,13 @@ import re
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Union
+
+from ._safety import content_oku
 
 try:
     from lxml import etree as ET
-    _AYRISTIRICI = ET.XMLParser(resolve_entities=False, no_network=True, huge_tree=True, strip_cdata=False)
+    _AYRISTIRICI = ET.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=True,
+                                 strip_cdata=False)
 except ImportError:  # pragma: no cover
     import xml.etree.ElementTree as ET
     _AYRISTIRICI = None
@@ -42,8 +43,8 @@ BILINEN_GIRDILER = {"content.xml", "sign.sgn", "documentproperties.xml"}
 @dataclass
 class DogrulamaSonucu:
     yol: str
-    hatalar: List[str] = field(default_factory=list)
-    uyarilar: List[str] = field(default_factory=list)
+    hatalar: list[str] = field(default_factory=list)
+    uyarilar: list[str] = field(default_factory=list)
     format_id: str = ""
     imzali: bool = False
     paragraf: int = 0
@@ -60,7 +61,7 @@ def _run_araliklari(p) -> list:
     araliklar = []
     for c in p:
         etiket = c.tag if isinstance(c.tag, str) else ""
-        if etiket in ("content", "tab", "space", "field"):
+        if etiket in ("content", "tab", "space", "field", "image"):  # resim metinde 1 yer tutucu kaplar
             so, ln = c.get("startOffset"), c.get("length")
             if so is None or ln is None:
                 continue
@@ -71,7 +72,7 @@ def _run_araliklari(p) -> list:
     return araliklar
 
 
-def udf_dogrula(kaynak: Union[str, Path, bytes], siki: bool = False) -> DogrulamaSonucu:
+def udf_dogrula(kaynak: str | Path | bytes, siki: bool = False) -> DogrulamaSonucu:
     yol = str(kaynak) if not isinstance(kaynak, bytes) else "<bellek>"
     s = DogrulamaSonucu(yol=yol)
     try:
@@ -99,7 +100,7 @@ def udf_dogrula(kaynak: Union[str, Path, bytes], siki: bool = False) -> Dogrulam
         if siki and not set(adlar) <= {"content.xml", "sign.sgn"}:
             s.hatalar.append("Sıkı biçim: ZIP yalnız content.xml (ve e-imza sign.sgn) içermeli")
         try:
-            xml = z.read("content.xml")
+            xml = content_oku(z)
         except Exception as e:  # bozuk sıkıştırma
             s.hatalar.append(f"content.xml okunamadı: {e}")
             return s
@@ -205,7 +206,7 @@ def udf_dogrula(kaynak: Union[str, Path, bytes], siki: bool = False) -> Dogrulam
     return s
 
 
-def main(argv: Optional[list] = None) -> int:
+def main(argv: list | None = None) -> int:
     import argparse
     import sys
     for akis in (sys.stdout, sys.stderr):

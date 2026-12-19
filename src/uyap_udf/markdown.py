@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """UDF → Markdown Converter.
 
 Converts a .udf file to Markdown, preserving:
@@ -13,9 +12,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .models import Paragraph, Table, PageBreak, UDFDocument
-from .parser import parse_udf
 from ._log import logger
+from .models import PageBreak, Paragraph, Table
+from .parser import parse_udf
 
 
 def _isaretle(t: str, run) -> str:

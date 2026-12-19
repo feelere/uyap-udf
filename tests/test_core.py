@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """UDF çekirdeği: açılabilir UDF yazıcı + yapı doğrulayıcı + ayrıştırıcı gidiş-dönüş (yalnız sentetik veri)."""
 import zipfile
 from pathlib import Path
@@ -7,8 +6,17 @@ import pytest
 
 from uyap_udf.checker import udf_dogrula
 from uyap_udf.parser import parse_udf, udf_content_to_plain_text
-from uyap_udf.writer import (IKI_YANA, ORTA, SAG, Paragraf, Parca, UdfYazimHatasi, content_xml_uret,
-                             metinden_paragraflar, udf_yaz)
+from uyap_udf.writer import (
+    IKI_YANA,
+    ORTA,
+    SAG,
+    Paragraf,
+    Parca,
+    UdfYazimHatasi,
+    content_xml_uret,
+    metinden_paragraflar,
+    udf_yaz,
+)
 
 ORNEK = [
     Paragraf.duz("T.C.", ORTA, kalin=True),
@@ -24,7 +32,7 @@ ORNEK = [
 
 
 def test_gidis_donus_ve_sikidogrulama(tmp_path: Path):
-    hedef = udf_yaz(ORNEK, tmp_path / "dilekce.udf")
+    hedef = udf_yaz(ORNEK, tmp_path / "dilekce.udf", kesme=False)
     r = udf_dogrula(hedef, siki=True)
     assert r.gecerli, r.hatalar
     assert r.format_id == "1.8" and r.paragraf == len(ORNEK) and not r.imzali

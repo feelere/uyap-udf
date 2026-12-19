@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """UDF document data models.
 
 These models represent the full structure of a UYAP UDF document,
@@ -8,7 +7,6 @@ page properties, and styles.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
 
 
 @dataclass
@@ -22,13 +20,13 @@ class TextRun:
     italic: bool = False
     underline: bool = False
     strikethrough: bool = False
-    foreground: Optional[int] = None
-    background: Optional[int] = None
-    style: Optional[str] = None
+    foreground: int | None = None
+    background: int | None = None
+    style: str | None = None
     # Buffer'a başvurmayan <tab>/<space> öğeleri için sabit metin ("	" / " "); None ise buffer'dan okunur.
-    literal: Optional[str] = None
+    literal: str | None = None
     # <field fieldName=...>: alan adı. Değer belgenin <data> bölümündedir (UYAP Editör onu gösterir); literal'e konur.
-    field_name: Optional[str] = None
+    field_name: str | None = None
     kind: str = "content"   # content | field | space | tab
 
     def resolve_text(self, content_buffer: str) -> str:
@@ -41,8 +39,8 @@ class TextRun:
 class ImageElement:
     """An embedded image within a paragraph."""
     image_data: str  # base64-encoded
-    width: Optional[float] = None
-    height: Optional[float] = None
+    width: float | None = None
+    height: float | None = None
     description: str = ""
 
 
@@ -61,15 +59,15 @@ class Paragraph:
     Numbered: bool = False
     ListLevel: int = 0
     ListId: str = ""
-    runs: List[TextRun] = field(default_factory=list)
-    images: List[ImageElement] = field(default_factory=list)
+    runs: list[TextRun] = field(default_factory=list)
+    images: list[ImageElement] = field(default_factory=list)
     spaces: int = 0
     # TabSet="55.0:0:0,247.0:0:0" -> [(konum_pt, hizalama)]; Swing'de son duraktan sonra her sekme 5 birim ilerler.
-    tabset: List[Tuple[float, int]] = field(default_factory=list)
+    tabset: list[tuple[float, int]] = field(default_factory=list)
     resolver: str = ""
 
     def collect_text(self, content_buffer: str) -> str:
-        parts: List[str] = []
+        parts: list[str] = []
         for run in self.runs:
             parts.append(run.resolve_text(content_buffer))
         parts.append(" " * self.spaces)
@@ -79,28 +77,28 @@ class Paragraph:
 @dataclass
 class Cell:
     """A table cell containing paragraphs."""
-    paragraphs: List[Paragraph] = field(default_factory=list)
+    paragraphs: list[Paragraph] = field(default_factory=list)
     colspan: int = 1
     rowspan: int = 1
-    bgColor: Optional[int] = None
+    bgColor: int | None = None
     vAlign: str = "top"
-    border: Optional[str] = None   # hücreye özgü: borderCell | borderNone
+    border: str | None = None   # hücreye özgü: borderCell | borderNone
 
 
 @dataclass
 class Row:
     """A table row containing cells."""
-    cells: List[Cell] = field(default_factory=list)
-    height: Optional[float] = None
+    cells: list[Cell] = field(default_factory=list)
+    height: float | None = None
 
 
 @dataclass
 class Table:
     """A document table."""
     columnCount: int = 1
-    columnSpans: List[float] = field(default_factory=list)
+    columnSpans: list[float] = field(default_factory=list)
     border: str = "borderCell"
-    rows: List[Row] = field(default_factory=list)
+    rows: list[Row] = field(default_factory=list)
     tableName: str = ""
 
 
@@ -117,9 +115,9 @@ class PageBreak:
 @dataclass
 class HeaderFooter:
     """Header or footer with paragraphs."""
-    paragraphs: List[Paragraph] = field(default_factory=list)
-    background: Optional[int] = None
-    foreground: Optional[int] = None
+    paragraphs: list[Paragraph] = field(default_factory=list)
+    background: int | None = None
+    foreground: int | None = None
     start_page: int = 1
 
 
@@ -142,9 +140,9 @@ class StyleDef:
     size: float = 12.0
     bold: bool = False
     italic: bool = False
-    foreground: Optional[int] = None
-    background: Optional[int] = None
-    parent: Optional[str] = None
+    foreground: int | None = None
+    background: int | None = None
+    parent: str | None = None
 
 
 @dataclass
@@ -152,11 +150,11 @@ class UDFDocument:
     """Complete parsed UDF document."""
     content_buffer: str = ""
     page_format: PageFormat = field(default_factory=PageFormat)
-    header: Optional[HeaderFooter] = None
-    footer: Optional[HeaderFooter] = None
-    elements: List = field(default_factory=list)  # Paragraph | Table | PageBreak
-    styles: List[StyleDef] = field(default_factory=list)
-    bg_image_data: Optional[str] = None
+    header: HeaderFooter | None = None
+    footer: HeaderFooter | None = None
+    elements: list = field(default_factory=list)  # Paragraph | Table | PageBreak
+    styles: list[StyleDef] = field(default_factory=list)
+    bg_image_data: str | None = None
     field_data: dict = field(default_factory=dict)   # <data> bölümü: alan adı -> değer
     web_id: str = ""            # UYAP webID (alt bilgi metni)
     dogrulama_kodu: str = ""    # documentproperties.xml uyapdogrulamakodu (QR adresi)

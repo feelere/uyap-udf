@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,13 +7,13 @@ name = "uyap-udf"
 version = "0.1.0"
 description = "Read, write, validate and convert UYAP UDF documents (Turkish judiciary document format) — UDF ↔ PDF/DOCX/Markdown/text"
 readme = "README.md"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Fevzi Yaşkır" }]
 requires-python = ">=3.10"
 dependencies = ["lxml>=4.9"]
 keywords = ["uyap", "udf", "turkey", "legal", "document-conversion", "pdf", "docx"]
 classifiers = [
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Operating System :: OS Independent",
   "Natural Language :: Turkish",
@@ -34,8 +34,23 @@ uyap-udf = "uyap_udf.cli:main"
 Homepage = "https://github.com/feelere/uyap-udf"
 Issues = "https://github.com/feelere/uyap-udf/issues"
 
+[tool.setuptools.package-data]
+uyap_udf = ["py.typed"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+# Ayrıştırıcı sözleşmesi "hiçbir girdi için istisna fırlatma" olduğundan geniş except bilinçlidir.
+ignore = ["B904"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["uyap_udf"]

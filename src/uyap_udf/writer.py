@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Açılabilir UDF yazıcı (dilekçe metni → UYAP UDF).
 
 Biçim, UYAP Doküman Editörü 5.4.17'de açıldığı doğrulanmış UDF'lerden çıkarılan yapıdır:
@@ -18,10 +17,10 @@ from __future__ import annotations
 import os
 import re
 import zipfile
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from html import escape
 from pathlib import Path
-from typing import Iterable, List, Sequence, Union
 
 SOL, ORTA, SAG, IKI_YANA = 0, 1, 2, 3
 KENAR_PT = 42.525000000000006            # kanıtlı örnekteki kenar boşlukları (1,5 cm)
@@ -47,12 +46,12 @@ class Paragraf:
     satır sonu o run'ın içindedir (UYAP Editör'ün etiket satırlarında yaptığı ": değer⏎").
     Yalnız satır sonundan oluşan son parça (Parca("\\n", kalin=True)) satır sonu run'ının biçimini belirler.
     oznitelikler: paragrafın ek UDF öznitelikleri (ör. {"LeftIndent": "0.0"})."""
-    parcalar: List[Parca] = field(default_factory=list)
+    parcalar: list[Parca] = field(default_factory=list)
     hizalama: int = SOL
     oznitelikler: dict = field(default_factory=dict)
 
     @classmethod
-    def duz(cls, metin: str, hizalama: int = SOL, kalin: bool = False) -> "Paragraf":
+    def duz(cls, metin: str, hizalama: int = SOL, kalin: bool = False) -> Paragraf:
         return cls([Parca(metin, kalin=kalin)] if metin else [], hizalama)
 
     @property
@@ -78,7 +77,9 @@ def metni_denetle(metin: str) -> None:
 # (ANKARA’NIN, Mahkemesi’ne), kalıp ve taslak parçaları düz ("Re'sen", "EK-1'in", "YILMAZ'a"). Ek ayıran kesme tek türe (’)
 # getirilir. Yalnız harf/rakam/kapanış ayracı + ' + küçük harf; tırnak olarak kullanılan 'başka' gibi açılışlar
 # (önünde boşluk) ve kapanışlar (ardında boşluk) değişmez. Uzunluk korunur (1 karakter → 1 karakter, UTF-16 BMP).
-_EK_KESMESI = re.compile(r"(?<=[0-9A-Za-zÇĞİÖŞÜÂÎÛçğıöşüâîû)\]])'(?=[a-zçğıöşüâîû])")
+# Harf/rakam/kapanış parantezinden sonra, harften önce gelen düz kesme ek ayırır: "Re'sen", "EK-1'in", "ANKARA'NIN".
+# Tırnak olarak kullanılan kesme bir yanında boşluk taşıdığından eşleşmez ("'TALEP' edilen" değişmez).
+_EK_KESMESI = re.compile(r"(?<=[0-9A-Za-zÇĞİÖŞÜÂÎÛçğıöşüâîû)\]])'(?=[A-Za-zÇĞİÖŞÜÂÎÛçğıöşüâîû])")
 
 
 def kesme_birlestir(paragraflar: Iterable[Paragraf]) -> tuple:
@@ -100,7 +101,7 @@ def kesme_birlestir(paragraflar: Iterable[Paragraf]) -> tuple:
     return yeni, toplam
 
 
-def metinden_paragraflar(metin: str) -> List[Paragraf]:
+def metinden_paragraflar(metin: str) -> list[Paragraf]:
     """Düz metni satır satır paragraflara böler (sekmeler korunur). \\r\\n ve \\r normalleştirilir."""
     metin = metin.replace("\r\n", "\n").replace("\r", "\n")
     if metin.endswith("\n"):
@@ -123,8 +124,8 @@ def content_xml_uret(paragraflar: Sequence[Paragraf], yazi_tipi: str = "Times Ne
                      kenar: float = KENAR_PT) -> str:
     if not paragraflar:
         raise UdfYazimHatasi("Boş belge")
-    tampon: List[str] = []
-    elemanlar: List[str] = ['<elements resolver="hvl-default">']
+    tampon: list[str] = []
+    elemanlar: list[str] = ['<elements resolver="hvl-default">']
     ofs = 0
     for p in paragraflar:
         if p.hizalama not in (SOL, ORTA, SAG, IKI_YANA):
@@ -167,7 +168,7 @@ def content_xml_uret(paragraflar: Sequence[Paragraf], yazi_tipi: str = "Times Ne
             + metin + "]]></content>\n" + ozellikler + "\n" + "\n".join(elemanlar) + "\n" + stiller + "\n</template>\n")
 
 
-def udf_yaz(icerik: Union[str, Iterable[Paragraf]], hedef: Union[str, Path], yazi_tipi: str = "Times New Roman",
+def udf_yaz(icerik: str | Iterable[Paragraf], hedef: str | Path, yazi_tipi: str = "Times New Roman",
             boyut: float = 12, uzerine_yaz: bool = False, kesme: bool = True) -> Path:
     """Paragrafları (veya düz metni) UDF olarak yazar ve doğrular. Dönüş: hedef yol.
     kesme=True: ek ayıran düz kesme (') tipografik kesmeye (’) çevrilir (kesme_birlestir)."""
@@ -214,10 +215,10 @@ _HIZA = {"ORTA": ORTA, "SAĞ": SAG, "SAG": SAG, "İKİ YANA": IKI_YANA, "IKI YAN
 _ISARET = {"**": "kalin", "__": "alti_cizili", "~~": "italik"}
 
 
-def _satir_parcalari(satir: str) -> List[Parca]:
-    parcalar: List[Parca] = []
+def _satir_parcalari(satir: str) -> list[Parca]:
+    parcalar: list[Parca] = []
     durum = {"kalin": False, "alti_cizili": False, "italik": False}
-    tampon: List[str] = []
+    tampon: list[str] = []
 
     def bosalt():
         if tampon:
@@ -250,7 +251,7 @@ def _satir_parcalari(satir: str) -> List[Parca]:
     if acik:
         raise UdfYazimHatasi(f"Kapatılmamış biçim işareti ({', '.join(acik)}): {satir[:60]!r}")
     # Aynı biçimli komşu parçaları birleştir
-    birlesik: List[Parca] = []
+    birlesik: list[Parca] = []
     for p in parcalar:
         if birlesik and (birlesik[-1].kalin, birlesik[-1].alti_cizili, birlesik[-1].italik) == (p.kalin, p.alti_cizili, p.italik):
             birlesik[-1] = Parca(birlesik[-1].metin + p.metin, p.kalin, p.italik, p.alti_cizili)
@@ -259,12 +260,12 @@ def _satir_parcalari(satir: str) -> List[Parca]:
     return birlesik
 
 
-def isaretli_paragraflar(metin: str, varsayilan_hizalama: int = SOL) -> List[Paragraf]:
+def isaretli_paragraflar(metin: str, varsayilan_hizalama: int = SOL) -> list[Paragraf]:
     """İşaretli dilekçe metnini paragraflara çevirir (bkz. yukarıdaki işaretleme kuralları)."""
     metin = metin.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
     if metin.endswith("\n"):
         metin = metin[:-1]
-    sonuc: List[Paragraf] = []
+    sonuc: list[Paragraf] = []
     for satir in metin.split("\n"):
         hiza = varsayilan_hizalama if satir.strip() else SOL
         m = _HIZA_ETIKETI.match(satir)
@@ -275,7 +276,7 @@ def isaretli_paragraflar(metin: str, varsayilan_hizalama: int = SOL) -> List[Par
     return sonuc
 
 
-def udf_kesme_duzelt(kaynak: Union[str, Path], hedef: Union[str, Path]) -> int:
+def udf_kesme_duzelt(kaynak: str | Path, hedef: str | Path) -> int:
     """Hazır bir UDF'te ek ayıran düz kesmeyi (') tipografik kesmeye (’) çevirip YENİ dosyaya yazar.
     Kaynağa asla yazılmaz; hedef varsa ya da kaynakla aynıysa hata. E-imzalı UDF (sign.sgn) reddedilir: içerik değişince
     imza geçersiz olur. Değişim 1 karakter → 1 karakter (BMP) olduğundan biçim konumları (startOffset/length) aynen

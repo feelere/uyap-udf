@@ -1,0 +1,4 @@
+- [ ] Test eklendi / tests added, `python -m pytest -q` yeşil / green
+- [ ] `ruff check .` temiz / clean
+- [ ] Yalnız sentetik veri / synthetic data only (`python tools/pii_scan.py .` → 0)
+- [ ] UDF yapısı değiştiyse UYAP Doküman Editörü'nde açıldı mı? / If the UDF structure changed, does it open in the editor?

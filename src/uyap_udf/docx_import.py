@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """DOCX → UDF Converter.
 
 Reads a .docx file and produces a proper .udf (ZIP + content.xml) with:
@@ -15,20 +14,16 @@ Reads a .docx file and produces a proper .udf (ZIP + content.xml) with:
 from __future__ import annotations
 
 import base64
-import io
-import re
 import zipfile
 from pathlib import Path
-from typing import List, Optional, Tuple
 from xml.sax.saxutils import escape
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
-from docx.shared import Pt, RGBColor
+from docx.shared import RGBColor
 
 from ._log import logger
-
 
 # ── helpers ─────────────────────────────────────────────────────────
 
@@ -42,19 +37,31 @@ def _alignment_to_udf(align) -> int:
     return mapping.get(align, 0)
 
 
-def _color_to_int(color: Optional[RGBColor]) -> Optional[int]:
+def _color_to_int(color: RGBColor | None) -> int | None:
     if color is None:
         return None
     return (color[0] << 16) | (color[1] << 8) | color[2]
 
 
-def _twips_to_points(twips: Optional[float]) -> float:
-    if twips is None:
+def _twips_to_points(length: float | None) -> float:
+    """python-docx uzunluğu (Length = EMU tamsayısı) → punto. Ad tarihseldir: girdi twip değil EMU'dur
+    (önceden 20'ye bölünüyordu; 36 pt girinti 22860 pt çıkıyordu)."""
+    if length is None:
         return 0.0
-    return twips / 20.0
+    return round(length / 12700.0, 2)
 
 
-def _emu_to_points(emu: Optional[int]) -> float:
+def _line_spacing(value) -> float:
+    """Satır aralığı: çarpan (1.5) olduğu gibi; kesin aralık (Length, EMU) 12 puntoya göre çarpana çevrilir."""
+    from docx.shared import Length
+    if value is None:
+        return 1.2
+    if isinstance(value, Length):
+        return round(value.pt / 12.0, 2) or 1.2
+    return float(value)
+
+
+def _emu_to_points(emu: int | None) -> float:
     if emu is None:
         return 0.0
     return emu / 12700.0
@@ -113,7 +120,7 @@ def _is_underline(run) -> bool:
     return False
 
 
-def _get_color(run) -> Optional[int]:
+def _get_color(run) -> int | None:
     rPr = run._r.find(qn("w:rPr"))
     if rPr is not None:
         color_elem = rPr.find(qn("w:color"))
@@ -159,8 +166,8 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         logger.error(f"DOCX yuklenemedi ({docx_path.name}): {e}")
         return False
 
-    content_buffer: List[str] = []
-    elements: List[str] = []
+    content_buffer: list[str] = []
+    elements: list[str] = []
     current_offset = 0
 
     def newline_run(family: str = "Times New Roman", size: float = 12) -> str:
@@ -172,7 +179,7 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         return elem
 
     # ── process a single run ──
-    def process_run(run, heading: int = 0) -> Tuple[str, str]:
+    def process_run(run, heading: int = 0) -> tuple[str, str]:
         nonlocal current_offset
         # <w:br/> python-docx'te "\n" olur; paragraf içinde satır sonu UYAP yapısını bozar → boşluk.
         text = run.text.replace("\r", " ").replace("\n", " ")
@@ -206,14 +213,13 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
             f'length="{len(text)}" {" ".join(attrs)} />'
         )
         content_buffer.append(text)
-        cur_offset = current_offset
         current_offset += len(text)
         return text, element
 
     # ── process images in a run ──
     def process_run_images(run) -> str:
         nonlocal current_offset
-        img_elements: List[str] = []
+        img_elements: list[str] = []
         for drawing in run._r.findall(qn("w:drawing")):
             blip = drawing.find(".//" + qn("a:blip"))
             if blip is not None:
@@ -249,12 +255,12 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         left_indent = _twips_to_points(para.paragraph_format.left_indent)
         right_indent = _twips_to_points(para.paragraph_format.right_indent)
         first_line = _twips_to_points(para.paragraph_format.first_line_indent)
-        line_spacing = para.paragraph_format.line_spacing or 1.2
+        line_spacing = _line_spacing(para.paragraph_format.line_spacing)
         space_before = _twips_to_points(para.paragraph_format.space_before)
         space_after = _twips_to_points(para.paragraph_format.space_after)
 
-        child_elems: List[str] = []
-        text_parts: List[str] = []
+        child_elems: list[str] = []
+        text_parts: list[str] = []
         heading = _heading_level(para)
         last_family, last_size = "Times New Roman", 12
         for run in para.runs:
@@ -311,11 +317,11 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         total_w = sum(col_widths) or 1
         col_spans = ",".join(str(int((w / total_w) * 300)) for w in col_widths)
 
-        rows_out: List[str] = []
+        rows_out: list[str] = []
         for row_idx, row in enumerate(table.rows):
-            cells_out: List[str] = []
+            cells_out: list[str] = []
             for cell in row.cells:
-                cell_elems: List[str] = []
+                cell_elems: list[str] = []
                 for para in cell.paragraphs:
                     cell_elems.append(process_paragraph(para))
                 # Ensure at least one paragraph
@@ -334,20 +340,22 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         )
 
     # ── process document body ──
-    for element in document.element.body:
-        tag = element.tag
-        if tag.endswith("p"):  # paragraph
-            para = element  # it's a CT_P element
-            # Create a temporary python-docx Paragraph wrapper
-            from docx.text.paragraph import Paragraph as DocxPara
-            p_obj = DocxPara(element, document)
-            elem_xml = process_paragraph(p_obj)
-            elements.append(elem_xml)
-        elif tag.endswith("tbl"):  # table
-            from docx.table import Table as DocxTable
-            t_obj = DocxTable(element, document)
-            elem_xml = process_table(t_obj)
-            elements.append(elem_xml)
+    from docx.table import Table as DocxTable
+    from docx.text.paragraph import Paragraph as DocxPara
+
+    def process_block(container) -> None:
+        for element in container:
+            tag = element.tag
+            if tag == qn("w:p"):
+                elements.append(process_paragraph(DocxPara(element, document)))
+            elif tag == qn("w:tbl"):
+                elements.append(process_table(DocxTable(element, document)))
+            elif tag == qn("w:sdt"):  # içerik denetimi (şablon alanları): içindeki bloklar da taşınır
+                icerik = element.find(qn("w:sdtContent"))
+                if icerik is not None:
+                    process_block(icerik)
+
+    process_block(document.element.body)
 
     # Ensure at least one element
     if not content_buffer:

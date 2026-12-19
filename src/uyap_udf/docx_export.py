@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """UDF → DOCX Converter.
 
 Converts a .udf file to .docx preserving:
@@ -15,31 +14,32 @@ from __future__ import annotations
 
 import base64
 import io
-import os
 from pathlib import Path
-from typing import Optional, Tuple
-from xml.sax.saxutils import escape
 
 from docx import Document
 from docx.enum.section import WD_ORIENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH as WDAlign
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, Pt, RGBColor, Emu
+from docx.shared import Emu, Pt, RGBColor
 
+from ._log import logger
 from .models import (
-    UDFDocument, Paragraph, Table, Row, Cell, PageBreak,
-    TextRun, ImageElement, HeaderFooter,
+    HeaderFooter,
+    PageBreak,
+    Paragraph,
+    Table,
+    TextRun,
+    UDFDocument,
 )
 from .parser import parse_udf
-from ._log import logger
 
 
 def _udf_align(a: int):
     return {0: WDAlign.LEFT, 1: WDAlign.CENTER, 2: WDAlign.RIGHT, 3: WDAlign.JUSTIFY}.get(a, WDAlign.LEFT)
 
 
-def _color_to_rgb(foreground: Optional[int]) -> Optional[RGBColor]:
+def _color_to_rgb(foreground: int | None) -> RGBColor | None:
     if foreground is None:
         return None
     r = (foreground >> 16) & 0xFF
@@ -64,7 +64,7 @@ def _add_run(paragraph, text: str, run: TextRun):
     return docx_run
 
 
-def _set_cell_shading(cell, color_val: Optional[int]):
+def _set_cell_shading(cell, color_val: int | None):
     if color_val is None:
         return
     r = (color_val >> 16) & 0xFF
@@ -78,7 +78,7 @@ def _set_cell_shading(cell, color_val: Optional[int]):
 
 def _process_paragraph_to_docx(p: Paragraph, content_buffer: str, document) -> None:
     """Convert a UDF paragraph model to a docx paragraph."""
-    para_text = p.collect_text(content_buffer)
+    p.collect_text(content_buffer)
     docx_para = document.add_paragraph()
     docx_para.alignment = _udf_align(p.Alignment)
 
@@ -118,7 +118,6 @@ def _process_paragraph_to_docx(p: Paragraph, content_buffer: str, document) -> N
             except Exception as e:
                 logger.warning(f"Resim eklenemedi: {e}")
                 docx_para.add_run("[GÖRSEL]")
-                from docx.enum.text import WD_UNDERLINE
                 docx_para.runs[-1].font.color.rgb = RGBColor(255, 0, 0)
 
 
@@ -138,7 +137,7 @@ def _process_table_to_docx(t: Table, content_buffer: str, document) -> None:
     # Set column widths if specified
     if t.columnSpans:
         try:
-            total = sum(t.columnSpans)
+            sum(t.columnSpans)
             for i, span in enumerate(t.columnSpans):
                 if i < col_count:
                     for row in docx_table.rows:

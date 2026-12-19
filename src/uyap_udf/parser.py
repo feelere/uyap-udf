@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """UDF XML parser: reads a .udf (ZIP) file and returns a UDFDocument model.
 
 The UDF format uses a flat content buffer with startOffset/length references
@@ -10,25 +9,33 @@ import io
 import re
 import zipfile
 from pathlib import Path
-from typing import Optional, Tuple, Union
 
 try:
     from lxml import etree as ET
     # Configure lxml parser for maximum speed & security
     # huge_tree: 10 MB'ı aşan base64 görsel öznitelikleri (imageData) "AttValue length too long" vermesin.
     # Varlık (entity) çözümü ve ağ kapalı kaldığı için XXE açılmaz.
-    _LXML_PARSER = ET.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)
+    _LXML_PARSER = ET.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=True)
 except ImportError:
     import xml.etree.ElementTree as ET
     _LXML_PARSER = None
 
-from .models import (
-    UDFDocument, PageFormat, Paragraph, TextRun, ImageElement,
-    Table, Row, Cell, PageBreak, HeaderFooter, StyleDef,
-)
-
-
 import threading as _threading
+
+from ._safety import content_oku, dtd_reddet
+from .models import (
+    Cell,
+    HeaderFooter,
+    ImageElement,
+    PageBreak,
+    PageFormat,
+    Paragraph,
+    Row,
+    StyleDef,
+    Table,
+    TextRun,
+    UDFDocument,
+)
 
 _YEREL = _threading.local()
 
@@ -41,7 +48,7 @@ def _baglam() -> dict:
     return b
 
 
-def _tabset_coz(deger: Optional[str]) -> list:
+def _tabset_coz(deger: str | None) -> list:
     """TabSet="55.0:0:0,247.0:0:0" -> [(konum, hizalama), ...] (hizalama: 0 sol, 1 sağ, 2 orta, 3 ondalık)."""
     sonuc = []
     for parca in (deger or "").split(","):
@@ -69,7 +76,7 @@ def _stil_ozellik(child, ad, resolver, varsayilan):
     return varsayilan
 
 
-def _parse_color(color_value: Optional[str]) -> Optional[int]:
+def _parse_color(color_value: str | None) -> int | None:
     if color_value is None:
         return None
     try:
@@ -78,7 +85,7 @@ def _parse_color(color_value: Optional[str]) -> Optional[int]:
         return None
 
 
-def _parse_float(val: Optional[str], default: float = 0.0) -> float:
+def _parse_float(val: str | None, default: float = 0.0) -> float:
     if val is None:
         return default
     try:
@@ -87,11 +94,11 @@ def _parse_float(val: Optional[str], default: float = 0.0) -> float:
         return default
 
 
-def _parse_bool(val: Optional[str]) -> bool:
+def _parse_bool(val: str | None) -> bool:
     return val is not None and val.lower() == "true"
 
 
-def _clean_cdata(text: Optional[str]) -> str:
+def _clean_cdata(text: str | None) -> str:
     if not text:
         return ""
     if text.startswith("<![CDATA[") and text.endswith("]]>"):
@@ -249,7 +256,7 @@ def _parse_header_footer(elem: ET.Element, content_buffer: str) -> HeaderFooter:
     return hf
 
 
-def parse_udf(source: Union[Path, str, bytes, io.BytesIO]) -> Tuple[Optional[UDFDocument], Optional[str]]:
+def parse_udf(source: Path | str | bytes | io.BytesIO) -> tuple[UDFDocument | None, str | None]:
     """Parse a .udf file or byte stream (ZIP containing content.xml) into a UDFDocument.
 
     Returns (UDFDocument, None) on success, or (None, error_message) on failure.
@@ -261,7 +268,7 @@ def parse_udf(source: Union[Path, str, bytes, io.BytesIO]) -> Tuple[Optional[UDF
         return None, f"UDF ayrıştırma hatası: {type(e).__name__}: {e}"
 
 
-def _parse_udf_ic(source: Union[Path, str, bytes, io.BytesIO]) -> Tuple[Optional[UDFDocument], Optional[str]]:
+def _parse_udf_ic(source: Path | str | bytes | io.BytesIO) -> tuple[UDFDocument | None, str | None]:
     input_stream = None
     if isinstance(source, (str, Path)):
         p = Path(source)
@@ -283,7 +290,7 @@ def _parse_udf_ic(source: Union[Path, str, bytes, io.BytesIO]) -> Tuple[Optional
         with zipfile.ZipFile(input_stream, "r") as zf:
             if "content.xml" not in zf.namelist():
                 return None, "UDF icinde content.xml bulunamadi."
-            content_bytes = zf.read("content.xml")
+            content_bytes = content_oku(zf)
             if _LXML_PARSER is not None:
                 root = ET.fromstring(content_bytes, parser=_LXML_PARSER)
             else:
@@ -291,7 +298,7 @@ def _parse_udf_ic(source: Union[Path, str, bytes, io.BytesIO]) -> Tuple[Optional
     except zipfile.BadZipFile:
         try:
             input_stream.seek(0)
-            raw_bytes = input_stream.read()
+            raw_bytes = dtd_reddet(input_stream.read())
             if _LXML_PARSER is not None:
                 root = ET.fromstring(raw_bytes, parser=_LXML_PARSER)
             else:
@@ -418,7 +425,7 @@ def _parse_udf_ic(source: Union[Path, str, bytes, io.BytesIO]) -> Tuple[Optional
     return doc, None
 
 
-def validate_udf_structure(doc: UDFDocument) -> Tuple[list, list]:
+def validate_udf_structure(doc: UDFDocument) -> tuple[list, list]:
     """Validate a parsed UDFDocument.
 
     Returns (errors, warnings) where errors are structural problems and
