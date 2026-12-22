@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 — not released yet
+## 0.1.1 — 2026-12-22
 
 - One-page getting-started guides: `docs/ILK_ADIM.md` (Turkish) and `docs/QUICKSTART.md` (English).
 - Fictitious sample files to try the tool with: `examples/ilk_dilekce.txt` and `examples/ilk_dilekce.docx`
