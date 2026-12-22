@@ -76,13 +76,9 @@ def _set_cell_shading(cell, color_val: int | None):
     cell._tc.get_or_add_tcPr().append(shading)
 
 
-def _process_paragraph_to_docx(p: Paragraph, content_buffer: str, document) -> None:
-    """Convert a UDF paragraph model to a docx paragraph."""
-    p.collect_text(content_buffer)
-    docx_para = document.add_paragraph()
+def _paragrafi_doldur(p: Paragraph, content_buffer: str, docx_para) -> None:
+    """Gövde ve hücre paragrafı aynı yoldan yazılır (hücredeki resim ve aralık da taşınsın)."""
     docx_para.alignment = _udf_align(p.Alignment)
-
-    # Indentation
     pf = docx_para.paragraph_format
     if p.LeftIndent:
         pf.left_indent = Pt(p.LeftIndent)
@@ -90,35 +86,28 @@ def _process_paragraph_to_docx(p: Paragraph, content_buffer: str, document) -> N
         pf.right_indent = Pt(p.RightIndent)
     if p.FirstLineIndent:
         pf.first_line_indent = Pt(p.FirstLineIndent)
-    if p.LineSpacing:
-        pf.line_spacing = p.LineSpacing
+    if p.LineSpacing > 0:
+        pf.line_spacing = round(1 + p.LineSpacing, 2)    # UDF değeri EK orandır: 0.15 → Word'de 1,15 satır
     if p.SpaceBefore:
         pf.space_before = Pt(p.SpaceBefore)
     if p.SpaceAfter:
         pf.space_after = Pt(p.SpaceAfter)
 
-    # Runs
+    if p.isaret:
+        docx_para.add_run(p.isaret + " ")
     for run in p.runs:
-        text = run.resolve_text(content_buffer).replace("\r", "").replace("\n", "").replace("\u200b", "")
+        text = run.resolve_text(content_buffer).replace("\r", "").replace("\n", "").replace("\u200b", "").replace("\uFFFC", "")
         if text:
             _add_run(docx_para, text, run)
 
-    # Add spaces
-    if p.spaces > 0:
-        docx_para.add_run(" " * p.spaces)
-
-    # Add images inline
     for img in p.images:
-        if img.image_data:
-            try:
-                img_bytes = base64.b64decode(img.image_data)
-                img_stream = io.BytesIO(img_bytes)
-                run = docx_para.add_run()
-                run.add_picture(img_stream)
-            except Exception as e:
-                logger.warning(f"Resim eklenemedi: {e}")
-                docx_para.add_run("[GÖRSEL]")
-                docx_para.runs[-1].font.color.rgb = RGBColor(255, 0, 0)
+        try:
+            docx_para.add_run().add_picture(io.BytesIO(base64.b64decode(img.image_data)),
+                                            width=Pt(img.width) if img.width else None,
+                                            height=Pt(img.height) if img.height else None)
+        except Exception as e:
+            logger.warning(f"Resim eklenemedi: {e}")
+            docx_para.add_run("[GÖRSEL]").font.color.rgb = RGBColor(255, 0, 0)
 
 
 def _process_table_to_docx(t: Table, content_buffer: str, document) -> None:
@@ -164,25 +153,9 @@ def _process_table_to_docx(t: Table, content_buffer: str, document) -> None:
                 p_elem.getparent().remove(p_elem)
 
             for p_model in cell_model.paragraphs:
-                cell_para = docx_cell.add_paragraph()
-                cell_para.alignment = _udf_align(p_model.Alignment)
-                cp = cell_para.paragraph_format
-                if p_model.LeftIndent:
-                    cp.left_indent = Pt(p_model.LeftIndent)
-                if p_model.RightIndent:
-                    cp.right_indent = Pt(p_model.RightIndent)
-                if p_model.FirstLineIndent:
-                    cp.first_line_indent = Pt(p_model.FirstLineIndent)
-                if p_model.LineSpacing:
-                    cp.line_spacing = p_model.LineSpacing
-                if p_model.SpaceBefore:
-                    cp.space_before = Pt(p_model.SpaceBefore)
-                if p_model.SpaceAfter:
-                    cp.space_after = Pt(p_model.SpaceAfter)
-                for run in p_model.runs:
-                    text = run.resolve_text(content_buffer).replace("\r", "").replace("\n", "").replace("\u200b", "")
-                    if text:
-                        _add_run(cell_para, text, run)
+                _paragrafi_doldur(p_model, content_buffer, docx_cell.add_paragraph())
+            if not cell_model.paragraphs:
+                docx_cell.add_paragraph()                # paragrafsız <w:tc> geçersizdir, Word belgeyi onarmak ister
 
 
 def _add_header_footer(doc: Document, hf: HeaderFooter, content_buffer: str, is_header: bool = True):
@@ -220,6 +193,8 @@ def _set_page_format(doc: Document, doc_model: UDFDocument):
         section.bottom_margin = Emu(int(pf.bottomMargin * 12700)) if pf.bottomMargin else Emu(180000)
         if pf.paperOrientation == 2:
             section.orientation = WD_ORIENT.LANDSCAPE
+        g, y = (Pt(841.9), Pt(595.3)) if pf.paperOrientation == 2 else (Pt(595.3), Pt(841.9))
+        section.page_width, section.page_height = g, y   # A4; yön tek başına sayfayı çevirmez
     except Exception:
         pass
 
@@ -262,7 +237,7 @@ def udf_to_docx(udf_path: Path, docx_path: Path) -> bool:
         # Process elements in order
         for elem in doc_model.elements:
             if isinstance(elem, Paragraph):
-                _process_paragraph_to_docx(elem, doc_model.content_buffer, document)
+                _paragrafi_doldur(elem, doc_model.content_buffer, document.add_paragraph())
             elif isinstance(elem, Table):
                 _process_table_to_docx(elem, doc_model.content_buffer, document)
             elif isinstance(elem, PageBreak):

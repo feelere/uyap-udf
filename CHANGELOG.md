@@ -5,6 +5,16 @@
 - PDF: when no system font has Turkish glyphs, ReportLab's bundled Vera is embedded before falling back to Helvetica.
 - Fixed: DOCX → UDF wrote `mediaSizeName="A4"`; the UYAP editor expects a number (`1` = A4) and refused to open the
   file (NullPointerException). The validator now rejects a non-numeric `mediaSizeName`.
+- Fixed: two more DOCX → UDF outputs the editor refused to open — text with non-BMP characters (emoji) and font names
+  containing a quote.
+- Fixed: DOCX → UDF silently dropped text in hyperlinks, tracked insertions, footnotes/endnotes, text boxes, nested
+  tables and headers/footers, and list numbers; merged cells repeated their text; tables without grid widths and
+  oversized pictures came out blank in the editor; page breaks were lost; TIFF/WEBP pictures are converted to PNG.
+- Fixed: `LineSpacing` is an *extra* ratio in UDF (0.5 = one and a half lines). DOCX → UDF wrote Word's multiplier
+  (single spacing became 2.2 lines) and UDF → DOCX wrote the extra ratio as the multiplier.
+- UDF → DOCX: pictures keep their size and are also exported from table cells; landscape pages are really landscape.
+- PDF: rows with their own `columnSpans` are drawn with those widths; pictures and rows taller than a page no longer
+  abort the conversion. Numbered paragraphs show their number in PDF, DOCX, Markdown and plain text, as in the editor.
 
 ## 0.1.0 — 2026-12-20
 

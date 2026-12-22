@@ -142,11 +142,15 @@ def _parse_text_runs(container_elem: ET.Element, content_buffer: str, resolver: 
             # Eskiden yalnız sayılıp paragraf SONUNA boşluk olarak ekleniyordu ("KONU	: x" -> "KONU: x ").
             sabit = "	" if tag == "tab" else " "
             so_attr, len_attr = child.get("startOffset"), child.get("length")
+            # Boşluğun puntosu komşu metinle aynı kaynaktan gelir; 12 sayılırsa 9 puntoluk satır gereksiz yükselir.
+            bicim = {"family": _stil_ozellik(child, "family", resolver, "Times New Roman"),
+                     "size": _parse_float(_stil_ozellik(child, "size", resolver, "12"), 12.0),
+                     "underline": _parse_bool(child.get("underline"))}
             if so_attr is not None and len_attr is not None and 0 <= int(so_attr) < len(content_buffer):
                 so = int(so_attr)
-                runs.append(TextRun(start_offset=so, length=min(int(len_attr), len(content_buffer) - so)))
+                runs.append(TextRun(start_offset=so, length=min(int(len_attr), len(content_buffer) - so), **bicim))
             else:
-                runs.append(TextRun(start_offset=-1, length=0, literal=sabit))
+                runs.append(TextRun(start_offset=-1, length=0, literal=sabit, **bicim))
 
         elif tag == "image":
             img_data = child.get("imageData", "")
@@ -191,6 +195,21 @@ def _parse_text_runs(container_elem: ET.Element, content_buffer: str, resolver: 
     return runs, images, spaces
 
 
+def _liste_isareti(elem: ET.Element) -> str:
+    """Numaralı paragrafın görünen numarası. Editör motorunda ölçüldü (22.12.2026): sayaç ListId'ye göre belge boyunca
+    sürer; PARANTHESE "1)", DOT "1.", TRE "1-"; ikinci düzey "a." biçimindedir. Madde imi (Bulleted) için motor bir şey çizmiyor."""
+    if not _parse_bool(elem.get("Numbered")):
+        return ""
+    sayac = _baglam().setdefault("liste", {})
+    kimlik, duzey = elem.get("ListId", ""), max(1, int(_parse_float(elem.get("ListLevel"), 1.0)))
+    n = sayac[kimlik, duzey] = sayac.get((kimlik, duzey), 0) + 1
+    for k in [k for k in sayac if k[0] == kimlik and k[1] > duzey]:
+        del sayac[k]
+    tur = elem.get("NumberType") or ""
+    son = ")" if tur.endswith("PARANTHESE") else "-" if tur.endswith("TRE") else "."
+    return (chr(96 + n) if duzey == 2 and n <= 26 else str(n)) + son
+
+
 def _parse_paragraph(elem: ET.Element, content_buffer: str) -> Paragraph:
     runs, images, spaces = _parse_text_runs(elem, content_buffer, elem.get("resolver") or "")
     return Paragraph(
@@ -206,6 +225,7 @@ def _parse_paragraph(elem: ET.Element, content_buffer: str) -> Paragraph:
         Numbered=_parse_bool(elem.get("Numbered")),
         ListLevel=int(elem.get("ListLevel", "0")),
         ListId=elem.get("ListId", ""),
+        isaret=_liste_isareti(elem),
         runs=runs,
         images=images,
         spaces=spaces,
@@ -228,7 +248,8 @@ def _parse_table(elem: ET.Element, content_buffer: str) -> Table:
     )
 
     for row_elem in elem.findall("row"):
-        row = Row(height=_parse_float(row_elem.get("height")))
+        row = Row(height=_parse_float(row_elem.get("height")),
+                  columnSpans=[_parse_float(s) for s in (row_elem.get("columnSpans") or "").split(",") if s.strip()])
         for cell_elem in row_elem.findall("cell"):
             cell = Cell(
                 colspan=int(cell_elem.get("colspan", "1")),
@@ -360,6 +381,7 @@ def _parse_udf_ic(source: Path | str | bytes | io.BytesIO) -> tuple[UDFDocument 
     b = _baglam()
     b["data"] = {}
     b["styles"] = {}
+    b["liste"] = {}
     veri_elem = root.find("data")
     if veri_elem is not None:
         for d in veri_elem:

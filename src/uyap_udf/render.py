@@ -322,7 +322,10 @@ class Cizici:
                               alignment=_hizala(p.Alignment), leftIndent=(p.LeftIndent or 0) + (p.Hanging or 0), rightIndent=p.RightIndent or 0,
                               firstLineIndent=(p.FirstLineIndent or 0) - (p.Hanging or 0), spaceBefore=onde, spaceAfter=sonda,
                               allowWidows=1, allowOrphans=1, splitLongWords=1)
-        akis.append(RLParagraph(metin, stil))
+        if p.isaret:        # editör numarayı sol girintinin 17 pt gerisine yazar (ölçüldü)
+            stil.bulletFontName, stil.bulletFontSize = font_adi("Times New Roman", False, False), punto
+            stil.bulletIndent = max(0.0, (p.LeftIndent or 0) - 17)
+        akis.append(RLParagraph(metin, stil, bulletText=p.isaret or None))
         return akis
 
     def _satir_sonu_punto(self, p: Paragraph) -> float:
@@ -342,6 +345,9 @@ class Cizici:
             h = img.height or r.imageHeight
             if w > azami:
                 h, w = h * azami / w, azami
+            boy = self.sayfa[1] - self.ust - self.alt - 20    # sayfadan uzun resim çizimi LayoutError ile durdururdu
+            if h > boy:
+                w, h = w * boy / h, boy
             r.drawWidth, r.drawHeight = w, h
             r.hAlign = "LEFT"
             return r
@@ -349,6 +355,19 @@ class Cizici:
             return RLParagraph("[GÖRSEL]", ParagraphStyle("g", fontName=font_adi("Times New Roman", False, False), fontSize=10))
 
     # -------------------------------------------------------------------- tablo
+    def tablolar(self, t: Table) -> list:
+        """UDF satırı kendi columnSpans'ını taşıyabilir (birleşik hücre, gerçek belgelerde sık): sütun düzeni değişen her
+        satır öbeği ayrı tablo olarak alt alta çizilir. Dikey birleşme varsa bölünmez."""
+        obekler: list = []
+        bolunur = all(c.rowspan == 1 for r in t.rows for c in r.cells)
+        for r in t.rows:
+            oran = r.columnSpans if bolunur and len(r.columnSpans) == len(r.cells) else t.columnSpans
+            if not obekler or obekler[-1].columnSpans != oran:
+                obekler.append(Table(columnCount=len(oran) if oran is not t.columnSpans else t.columnCount,
+                                     columnSpans=oran, border=t.border))
+            obekler[-1].rows.append(r)
+        return [x for x in map(self.tablo, obekler) if x is not None]
+
     def tablo(self, t: Table) -> RLTable | None:
         if not t.rows:
             return None
@@ -386,7 +405,7 @@ class Cizici:
                 if cell.bgColor is not None:
                     komut.append(("BACKGROUND", (ci, ri), (ci, ri), colors.HexColor(_renk(cell.bgColor))))
                 if cell.colspan > 1 or cell.rowspan > 1:
-                    komut.append(("SPAN", (ci, ri), (min(ci + cell.colspan - 1, n - 1), ri + cell.rowspan - 1)))
+                    komut.append(("SPAN", (ci, ri), (min(ci + cell.colspan - 1, n - 1), min(ri + cell.rowspan, len(t.rows)) - 1)))
                     for dr in range(cell.rowspan):
                         for dc in range(cell.colspan):
                             if dr or dc:
@@ -397,7 +416,7 @@ class Cizici:
             while len(satir) < n:
                 satir.append("")
             veri.append(satir[:n])
-        tbl = RLTable(veri, colWidths=sutun, repeatRows=0, hAlign="LEFT")
+        tbl = RLTable(veri, colWidths=sutun, repeatRows=0, hAlign="LEFT", splitInRow=1)   # sayfadan uzun satır bölünür
         tbl.setStyle(TableStyle(komut))
         return tbl
 
@@ -462,9 +481,7 @@ class Cizici:
             if isinstance(e, Paragraph):
                 story.extend(self.paragraf_akisi(e, self.genislik))
             elif isinstance(e, Table):
-                tb = self.tablo(e)
-                if tb is not None:
-                    story.append(tb)
+                story.extend(self.tablolar(e))
             elif isinstance(e, PageBreak):
                 if e.etkin:                      # editör etkisiz page-break'te sayfa kesmez (bkz. PageBreak.etkin)
                     # Spacer: yeni sayfa boş kalsa da sayılır (editör sondaki ve ardışık kesmede boş sayfa üretir; ölçüldü).

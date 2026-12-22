@@ -170,6 +170,8 @@ def udf_dogrula(kaynak: str | Path | bytes, siki: bool = False) -> DogrulamaSonu
     paragraflar = list(elemanlar.iter("paragraph"))
     s.paragraf = len(paragraflar)
     s.tablo = len(list(elemanlar.iter("table")))
+    # Sayfa sonunun içeriği (page-break > content) de metin kaplar: sayılmazsa sayfa sonlu geçerli belge "boşluklu" görünür.
+    paragraflar = [p for p in elemanlar.iter() if p.tag == "paragraph" or (p.tag == "page-break" and _run_araliklari(p))]
     for i, p in enumerate(paragraflar):
         for so, ln, etiket in _run_araliklari(p):
             if so is None:

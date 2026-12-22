@@ -1,0 +1,154 @@
+"""Word belgesinde sık görülen yapılar UDF'e kayıpsız ve editörün açabileceği biçimde geçer (sentetik belgeler).
+
+Every structure here once produced a UDF that the UYAP editor refused to open, drew blank, or lost/duplicated text.
+"""
+import base64
+import io
+from pathlib import Path
+
+import pytest
+
+import uyap_udf as U
+from tests.test_writer_render import _png
+
+docx = pytest.importorskip("docx")
+from docx.opc.constants import RELATIONSHIP_TYPE as RT  # noqa: E402
+from docx.opc.packuri import PackURI  # noqa: E402
+from docx.opc.part import Part  # noqa: E402
+from docx.oxml import parse_xml  # noqa: E402
+from docx.oxml.ns import nsdecls, qn  # noqa: E402
+from docx.shared import Inches  # noqa: E402
+
+
+def _xml(govde: str):
+    bas, _, son = govde.partition(">") if not govde.split(">", 1)[0].endswith("/") else (govde[:-2], "", None)
+    return parse_xml(f"{bas} {nsdecls('w', 'r')}/>" if son is None else f"{bas} {nsdecls('w', 'r')}>{son}")
+
+
+def _cevir(d, tmp_path: Path):
+    d.save(str(tmp_path / "a.docx"))
+    assert U.from_docx(tmp_path / "a.docx", tmp_path / "a.udf")
+    r = U.validate(tmp_path / "a.udf", siki=True)
+    assert r.gecerli, r.hatalar
+    doc, err = U.parse(tmp_path / "a.udf")
+    assert err is None
+    return doc, U.udf_content_to_plain_text(doc)
+
+
+def test_merged_cells_keep_text_once(tmp_path):
+    d = docx.Document()
+    t = d.add_table(3, 3)
+    t.cell(0, 0).merge(t.cell(0, 1)).text = "YATAY"
+    t.cell(1, 2).merge(t.cell(2, 2)).text = "DİKEY"
+    doc, metin = _cevir(d, tmp_path)
+    assert metin.count("YATAY") == 1 and metin.count("DİKEY") == 1
+    satirlar = doc.elements[0].rows
+    assert [len(r.cells) for r in satirlar] == [2, 3, 3]
+    assert satirlar[0].columnSpans[0] == pytest.approx(2 * satirlar[0].columnSpans[1], rel=.02)
+
+
+def test_nested_table_hyperlink_insertion_textbox(tmp_path):
+    d = docx.Document()
+    d.add_table(1, 1).cell(0, 0).add_table(1, 2).cell(0, 1).text = "İÇ TABLO"
+    p = d.add_paragraph("önce ")
+    for x in ("<w:hyperlink><w:r><w:t>KÖPRÜ</w:t></w:r></w:hyperlink>",
+              '<w:ins w:id="1" w:author="x"><w:r><w:t>EKLENEN</w:t></w:r></w:ins>',
+              '<w:del w:id="2" w:author="x"><w:r><w:delText>SİLİNEN</w:delText></w:r></w:del>',
+              "<w:sdt><w:sdtContent><w:r><w:t>ALAN</w:t></w:r></w:sdtContent></w:sdt>",
+              "<w:r><w:pict><w:txbxContent><w:p><w:r><w:t>KUTU</w:t></w:r></w:p></w:txbxContent></w:pict></w:r>"):
+        p._p.append(_xml(x))
+    _, metin = _cevir(d, tmp_path)
+    assert "İÇ TABLO" in metin and "önce KÖPRÜEKLENENALAN\nKUTU" in metin and "SİLİNEN" not in metin
+
+
+def test_footnotes_are_moved_to_the_end(tmp_path):
+    d = docx.Document()
+    notlar = (f'<w:footnotes {nsdecls("w")}><w:footnote w:type="separator" w:id="-1"><w:p/></w:footnote>'
+              '<w:footnote w:id="2"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t> Not metni</w:t></w:r></w:p></w:footnote>'
+              '</w:footnotes>')
+    d.part.relate_to(Part(PackURI("/word/footnotes.xml"), "application/vnd.openxmlformats-officedocument."
+                          "wordprocessingml.footnotes+xml", notlar.encode(), d.part.package), RT.FOOTNOTES)
+    p = d.add_paragraph("Cümle")
+    p._p.append(_xml('<w:r><w:footnoteReference w:id="2"/></w:r>'))
+    p._p.append(_xml('<w:r><w:footnoteReference w:id="99"/></w:r>'))       # karşılığı olmayan başvuru yazılmaz
+    d.add_paragraph("son")
+    assert _cevir(d, tmp_path)[1] == "Cümle[1]\nson\n[1] Not metni"
+
+
+def _liste(d, numid, duzey, metin):
+    p = d.add_paragraph(metin)
+    p._p.get_or_add_pPr().append(_xml(f'<w:numPr><w:ilvl w:val="{duzey}"/><w:numId w:val="{numid}"/></w:numPr>'))
+
+
+def test_list_numbers_are_written(tmp_path):
+    d = docx.Document()
+    kok = d.part.numbering_part._element
+    duzeyler = "".join(f'<w:lvl w:ilvl="{i}"><w:start w:val="{b}"/><w:numFmt w:val="{f}"/><w:lvlText w:val="{t}"/>'
+                       '<w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>'
+                       for i, (b, f, t) in enumerate((("1", "decimal", "%1."), ("1", "lowerLetter", "%1.%2)"),
+                                                      ("4", "upperRoman", "%3-"), ("1", "bullet", "\uf0b7"))))
+    kok.insert(0, _xml(f'<w:abstractNum w:abstractNumId="90">{duzeyler}</w:abstractNum>'))
+    kok.append(_xml('<w:num w:numId="90"><w:abstractNumId w:val="90"/></w:num>'))
+    kok.append(_xml('<w:num w:numId="91"><w:abstractNumId w:val="90"/><w:lvlOverride w:ilvl="0">'
+                    '<w:startOverride w:val="7"/></w:lvlOverride></w:num>'))
+    for numid, duzey, m in ((90, 0, "a"), (90, 1, "b"), (90, 1, "c"), (90, 2, "ç"), (90, 0, "d"), (90, 1, "e"), (90, 3, "f"),
+                            (91, 0, "g"), (0, 0, "numarasız")):
+        _liste(d, numid, duzey, m)
+    d.add_paragraph("stilden", style="List Number")
+    doc, metin = _cevir(d, tmp_path)
+    assert metin.split("\n") == ["1. a", "1.a) b", "1.b) c", "IV- ç", "2. d", "2.a) e", "• f", "7. g", "numarasız", "1. stilden"]
+    assert doc.elements[0].LeftIndent == 18
+
+
+def test_special_characters_and_breaks(tmp_path):
+    d = docx.Document()
+    p = d.add_paragraph("emoji 😀 𝐀 & < > \" ₺\tsekme")
+    p.add_run().add_break()
+    p.add_run("ikinci satır").font.name = 'A"b&c'
+    p.add_run()._r.append(_xml('<w:noBreakHyphen/>'))
+    d.add_page_break()
+    d.add_paragraph("yeni sayfa").paragraph_format.page_break_before = True
+    doc, metin = _cevir(d, tmp_path)
+    assert metin.startswith("emoji □ A & < > \" ₺\tsekme\nikinci satır-\n")
+    assert metin.count("--- PAGE BREAK ---") == 2 and all(e.etkin for e in doc.elements if isinstance(e, U.PageBreak))
+    assert 'A"b&c' in {r.family for r in doc.elements[1].runs}
+
+
+def test_header_footer_and_zero_width_table(tmp_path):
+    d = docx.Document()
+    d.sections[0].header.paragraphs[0].text = "ÜST"
+    d.sections[0].footer.paragraphs[0].text = "ALT"
+    t = d.add_table(1, 3)
+    for g in t._tbl.iter(qn("w:gridCol")):
+        g.set(qn("w:w"), "0")
+    doc, _ = _cevir(d, tmp_path)
+    assert doc.header.paragraphs[0].collect_text(doc.content_buffer).strip() == "ÜST"
+    assert doc.footer.paragraphs[0].collect_text(doc.content_buffer).strip() == "ALT"
+    assert doc.elements[0].columnSpans == [100, 100, 100], "sıfır oranlı tabloyu editör boş çizer"
+
+
+def test_images_fit_page_and_foreign_formats(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+    tiff = io.BytesIO()
+    Image.new("RGB", (5, 5), "red").save(tiff, "TIFF")
+    d = docx.Document()
+    d.add_paragraph("metin").add_run().add_picture(io.BytesIO(_png()), width=Inches(9), height=Inches(14))
+    d.add_paragraph().add_run().add_picture(io.BytesIO(tiff.getvalue()), width=Inches(1))
+    p = d.add_paragraph()
+    p.add_run().add_picture(io.BytesIO(_png(7, 7)), width=Inches(1))
+    d.part.rels[p._p.find(".//" + qn("a:blip")).get(qn("r:embed"))].target_part._blob = b"\x01\x00\x00\x00 EMF"
+    doc, metin = _cevir(d, tmp_path)
+    r = doc.elements[0].images[0]
+    assert r.height < 842 and r.width / r.height == pytest.approx(9 / 14, rel=.01)
+    assert base64.b64decode(doc.elements[1].images[0].image_data).startswith(b"\x89PNG")
+    assert metin.endswith("[GÖRSEL]")
+
+
+@pytest.mark.parametrize("word, udf", [(None, 0.0), (1.0, 0.0), (1.5, 0.5), (0.8, 0.0)])
+def test_line_spacing_is_extra_ratio_both_ways(tmp_path, word, udf):
+    d = docx.Document()
+    d.add_paragraph("a").paragraph_format.line_spacing = word
+    doc, _ = _cevir(d, tmp_path)
+    assert doc.elements[0].LineSpacing == udf
+    assert U.to_docx(tmp_path / "a.udf", tmp_path / "b.docx")
+    assert docx.Document(str(tmp_path / "b.docx")).paragraphs[0].paragraph_format.line_spacing == (1 + udf if udf else None)

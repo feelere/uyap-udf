@@ -43,7 +43,7 @@ def _satir_metni(p: Paragraph, content_buffer: str) -> str:
     # Bitişik aynı işaretleri birleştir: "**A****B**" → "**AB**"
     for isaret in ("***", "**"):
         metin = metin.replace(isaret + isaret, "")
-    return metin
+    return f"{p.isaret} {metin}" if p.isaret else metin
 
 
 def _para_to_md(p: Paragraph, content_buffer: str, indent: int = 0, hucre: bool = False) -> str:

@@ -59,6 +59,7 @@ class Paragraph:
     Numbered: bool = False
     ListLevel: int = 0
     ListId: str = ""
+    isaret: str = ""           # editörün Numbered paragrafın önüne çizdiği numara ("1)", "2.", "3-"); metin tamponunda yoktur
     runs: list[TextRun] = field(default_factory=list)
     images: list[ImageElement] = field(default_factory=list)
     spaces: int = 0
@@ -67,7 +68,7 @@ class Paragraph:
     resolver: str = ""
 
     def collect_text(self, content_buffer: str) -> str:
-        parts: list[str] = []
+        parts: list[str] = [self.isaret + " "] if self.isaret else []
         for run in self.runs:
             parts.append(run.resolve_text(content_buffer))
         parts.append(" " * self.spaces)
@@ -90,6 +91,7 @@ class Row:
     """A table row containing cells."""
     cells: list[Cell] = field(default_factory=list)
     height: float | None = None
+    columnSpans: list[float] = field(default_factory=list)   # satıra özgü sütun oranları (birleşik hücre böyle yazılır)
 
 
 @dataclass

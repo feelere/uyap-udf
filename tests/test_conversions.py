@@ -47,7 +47,7 @@ def test_docx_to_udf_keeps_turkish_text_table_and_heading(tmp_path: Path):
     doc, err = U.parse(udf)
     assert err is None
     metin = U.to_plain_text(doc)
-    assert TURKCE in metin and "Deneme Örnekoğlu" in metin and "Satır bir satır iki" in metin
+    assert TURKCE in metin and "Deneme Örnekoğlu" in metin and "Satır bir\nsatır iki" in metin
     tablolar = [e for e in doc.elements if isinstance(e, U.Table)]
     assert len(tablolar) == 1 and tablolar[0].columnCount == 2
     baslik = doc.elements[0]

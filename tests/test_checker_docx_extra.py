@@ -125,7 +125,7 @@ def test_docx_import_formatting_and_layout(tmp_path: Path):
     run = doc.elements[0].runs[0]
     assert run.family == "Arial" and run.size == 14 and run.italic and run.underline and run.foreground is not None
     assert doc.elements[0].Alignment == 2 and doc.elements[1].Alignment == 3 and doc.elements[1].LeftIndent == 36
-    assert doc.elements[1].LineSpacing == 1.5
+    assert doc.elements[1].LineSpacing == 0.3, "18 pt kesin aralık = 12 puntoda tek satırın 1,3 katı (UDF değeri EK oran)"
     assert any(p.images for p in doc.elements if isinstance(p, U.Paragraph))
     assert U.validate(tmp_path / "f.udf", siki=True).gecerli
 
