@@ -54,7 +54,7 @@ Basic Multilingual Plane (emoji, some symbols) shifts every following offset. Th
 ### Paragraphs and runs
 
 - `<paragraph>` attributes: `Alignment` (0 left, 1 centre, 2 right, 3 justified), `LeftIndent`, `RightIndent`,
-  `FirstLineIndent`, `LineSpacing` (multiplier), `SpaceAbove`/`SpaceBelow`, `TabSet` (`pos:align:leader,...`).
+  `FirstLineIndent`, `LineSpacing` (extra ratio: 0 = single, 0.5 = one and a half lines), `SpaceAbove`/`SpaceBelow`, `TabSet` (`pos:align:leader,...`).
 - Each `<content>` run may carry `family`, `size`, `bold`, `italic`, `underline`, `strikethrough`,
   `foreground` / `background` (signed 32-bit ARGB integers, e.g. `-65536` = red) and `resolver` (style name).
 - Tabs are ordinary `\t` characters inside the text; there is no separate tab node.
