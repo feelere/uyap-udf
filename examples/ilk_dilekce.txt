@@ -1,6 +1,6 @@
 [ORTA]**ÖRNEK 1. ASLİYE HUKUK MAHKEMESİ'NE**
 
-**__DOSYA NO__**	: 2099/0 Esas (kurgu)
+**__DOSYA NO__**	: [esas numarası] (kurgu)
 **__DAVACI__**	: Deneme Örnekoğlu (uydurma kişi)
 **__DAVALI__**	: Sahte Şirket A.Ş. (uydurma kurum)
 **__KONU__**	: Örnek dilekçedir.
