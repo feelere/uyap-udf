@@ -24,8 +24,8 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .basilir import basilmayan
 from ._safety import content_oku
+from .basilir import basilmayan
 
 try:
     from lxml import etree as ET

@@ -5,9 +5,10 @@ import re
 import zipfile
 
 import docx
-import uyap_udf as U
 from docx.oxml import parse_xml
 from docx.oxml.ns import nsdecls, qn
+
+import uyap_udf as U
 
 
 def _xml(s: str):
@@ -87,7 +88,7 @@ def test_style_chain_theme_table_and_direct(tmp_path):
 
 def test_udf_araliklari_word_varsayilanina_dusmez(tmp_path):
     """UDF'te aralık yoksa DOCX'e açıkça sıfır yazılır; geri dönüşte de aralık eklenmez."""
-    U.write_udf("Birinci satır\nİkinci satır", tmp_path / "a.udf")
+    U.udf_yaz("Birinci satır\nİkinci satır", tmp_path / "a.udf")
     assert U.to_docx(tmp_path / "a.udf", tmp_path / "a.docx")
     for q in docx.Document(str(tmp_path / "a.docx")).paragraphs:
         f = q.paragraph_format
