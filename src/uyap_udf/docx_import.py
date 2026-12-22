@@ -294,7 +294,8 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         # Beyaza yakın yazı Word'de koyu hücre dolgusunun üstündedir; dolgu UDF'e taşınmadığından görünmez kalırdı.
         if renk is None or min(renk >> 16 & 255, renk >> 8 & 255, renk & 255) >= 0xD0:
             return s
-        return s + f' foreground="{renk}"'
+        # İşaretli 32 bit ARGB: opaklık baytı yazılmazsa editör rengi saydam sayar ve yazı hiç görünmez.
+        return s + f' foreground="{renk - 0x1000000}"'
 
     def resimler(r, part) -> list[str]:
         """Run'daki resimler (DrawingML ve eski VML). Sayfaya sığmayan resim oranı korunarak küçültülür: editör sığmayan

@@ -151,7 +151,7 @@ def test_line_spacing_is_extra_ratio_both_ways(tmp_path, word, udf):
     doc, _ = _cevir(d, tmp_path)
     assert doc.elements[0].LineSpacing == udf
     assert U.to_docx(tmp_path / "a.udf", tmp_path / "b.docx")
-    assert docx.Document(str(tmp_path / "b.docx")).paragraphs[0].paragraph_format.line_spacing == (1 + udf if udf else None)
+    assert docx.Document(str(tmp_path / "b.docx")).paragraphs[0].paragraph_format.line_spacing == 1 + udf
 
 
 def test_characters_the_editor_prints_as_question_mark(tmp_path):

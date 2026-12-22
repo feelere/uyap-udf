@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Güvenlik açığı / Security vulnerability
+    url: https://github.com/feelere/uyap-udf/security/advisories/new
+    about: Açıkları herkese açık konu yerine buradan özel olarak bildirin. / Report vulnerabilities privately here.

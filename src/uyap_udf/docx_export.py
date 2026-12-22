@@ -86,12 +86,10 @@ def _paragrafi_doldur(p: Paragraph, content_buffer: str, docx_para) -> None:
         pf.right_indent = Pt(p.RightIndent)
     if p.FirstLineIndent:
         pf.first_line_indent = Pt(p.FirstLineIndent)
-    if p.LineSpacing > 0:
-        pf.line_spacing = round(1 + p.LineSpacing, 2)    # UDF değeri EK orandır: 0.15 → Word'de 1,15 satır
-    if p.SpaceBefore:
-        pf.space_before = Pt(p.SpaceBefore)
-    if p.SpaceAfter:
-        pf.space_after = Pt(p.SpaceAfter)
+    # Aralıklar sıfırken de yazılır: yazılmazsa Word şablonunun varsayılanı (1,15 satır ve 10 pt) araya girer.
+    pf.line_spacing = round(1 + max(p.LineSpacing, 0), 2)   # UDF değeri EK orandır: 0.15 → Word'de 1,15 satır
+    pf.space_before = Pt(max(p.SpaceBefore or 0, 0))
+    pf.space_after = Pt(max(p.SpaceAfter or 0, 0))
 
     if p.isaret:
         docx_para.add_run(p.isaret + " ")

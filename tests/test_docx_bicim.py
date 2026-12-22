@@ -76,10 +76,19 @@ def test_style_chain_theme_table_and_direct(tmp_path):
     assert _oz(p[0]) == tema and (p[0].SpaceAfter, p[0].LineSpacing) == (8, 0.08)
     assert _oz(p[1]) == ("Arial", 15, True, False, 3)
     assert (p[1].LeftIndent, p[1].FirstLineIndent, p[1].SpaceBefore, p[1].SpaceAfter) == (20, -10, 4, 0), "aynı stil komşuda boşluk yok"
-    assert _oz(p[2]) == ("Arial", 15, False, True, 3) and p[2].runs[0].foreground is not None, "iki stil düzeyinde kalın birbirini götürür"
+    assert _oz(p[2]) == ("Arial", 15, False, True, 3) and p[2].runs[0].foreground == -65536, "iki stil düzeyinde kalın birbirini götürür"
     assert _oz(p[3]) == ("Courier New", 11, False, False, 2) and p[3].FirstLineIndent == 15
     assert not re.search(r'size="\d+\.', _xml_metni(tmp_path / "a.udf")) and not U.validate(tmp_path / "a.udf").uyarilar, "editör kesirli puntoyu 12 çizer"
     assert _oz(p[4]) == _oz(p[5]) == tema
     bas, govde = (s.cells[0].paragraphs[0] for s in p[6].rows)
     assert _oz(bas) == ("Cambria", 9, True, False, 1) and _oz(govde) == ("Cambria", 9, False, False, 0)
     assert bas.runs[0].foreground is None, "dolgu taşınmadığı için beyaz yazı görünmez kalırdı"
+
+
+def test_udf_araliklari_word_varsayilanina_dusmez(tmp_path):
+    """UDF'te aralık yoksa DOCX'e açıkça sıfır yazılır; geri dönüşte de aralık eklenmez."""
+    U.write_udf("Birinci satır\nİkinci satır", tmp_path / "a.udf")
+    assert U.to_docx(tmp_path / "a.udf", tmp_path / "a.docx")
+    for q in docx.Document(str(tmp_path / "a.docx")).paragraphs:
+        f = q.paragraph_format
+        assert (f.line_spacing, f.space_before, f.space_after) == (1.0, 0, 0)

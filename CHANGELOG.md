@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 — not released yet
 
+First release candidate. Nothing has been tagged or published, so the fixes below ship with 0.1.0.
+
+- DOCX to UDF writes text colour as opaque ARGB. Without the alpha byte UYAP Doküman Editörü drew coloured text (for
+  example Word's blue headings) fully transparent.
+- UDF to DOCX writes zero paragraph spacing explicitly, so Word's template defaults no longer widen the text.
 - PDF: when no system font has Turkish glyphs, ReportLab's bundled Vera is embedded before falling back to Helvetica.
 - Fixed: DOCX → UDF wrote `mediaSizeName="A4"`; the UYAP editor expects a number (`1` = A4) and refused to open the
   file (NullPointerException). The validator now rejects a non-numeric `mediaSizeName`.
@@ -23,9 +28,7 @@
 - PDF: rows with their own `columnSpans` are drawn with those widths; pictures and rows taller than a page no longer
   abort the conversion. Numbered paragraphs show their number in PDF, DOCX, Markdown and plain text, as in the editor.
 
-## 0.1.0 — 2026-12-20
-
-First public release.
+### Initial feature set (2026-12-20)
 
 - UDF parser and typed model (paragraphs, runs, tables, images, page breaks, header/footer, form fields).
 - Conversions: UDF → text, Markdown, PDF (ReportLab), DOCX; DOCX → UDF (headings, tables, images, content controls).
