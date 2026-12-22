@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0 — not released yet
+## 0.1.0 — 2026-12-22
 
-First release candidate. Nothing has been tagged or published, so the fixes below ship with 0.1.0.
+First release.
 
 - DOCX to UDF writes text colour as opaque ARGB. Without the alpha byte UYAP Doküman Editörü drew coloured text (for
   example Word's blue headings) fully transparent.

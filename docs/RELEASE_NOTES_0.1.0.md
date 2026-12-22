@@ -1,6 +1,4 @@
-# uyap-udf 0.1.0 — sürüm notu taslağı / draft release note
-
-Yayımlanmadı; etiket yok. / Not published; no tag exists.
+# uyap-udf 0.1.0 — sürüm notu / release note
 
 **Türkçe.** UYAP Doküman Editörü'nün `.udf` dosyalarını Python ile okuma, yazma, doğrulama ve DOCX, PDF, Markdown'a
 çevirme; DOCX'ten UDF üretme. Word stillerindeki yazı tipi, punto, renk, hizalama ve satır aralığı UDF'e taşınır.

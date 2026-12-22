@@ -22,7 +22,7 @@ masaüstü programı olarak dağıtılır. `uyap-udf` biçimi saf Python ile oku
 | UDF → Markdown (tablo, kalın/italik, hizalama) | `to_markdown` | `uyap-udf md belge.udf` |
 | UDF → PDF (yazı tipi, sekme durakları, tablo, resim, form alanları) | `to_pdf` | `uyap-udf pdf belge.udf belge.pdf` |
 | UDF → DOCX | `to_docx` | `uyap-udf docx belge.udf belge.docx` |
-| DOCX → UDF (başlıklar, tablolar, resimler) | `from_docx` | `uyap-udf from-docx belge.docx belge.udf` |
+| DOCX → UDF (Word stilleri, listeler, dipnotlar, tablolar, resimler) | `from_docx` | `uyap-udf from-docx belge.docx belge.udf` |
 | Metin / paragraflar → editörde açılan UDF | `udf_yaz` | `uyap-udf from-text metin.txt belge.udf` |
 | İşaretli metin (`**kalın**`, `__altı çizili__`, `~~italik~~`, `[ORTA]`) → UDF | `isaretli_paragraflar` | `uyap-udf from-text --markup metin.txt belge.udf` |
 | Var olan UDF'de düz kesmeyi (') tipografik kesmeye (’) çevirme | `udf_kesme_duzelt` | `uyap-udf apostrophes eski.udf yeni.udf` |
@@ -88,8 +88,15 @@ Ayrıntılı not: [docs/FORMAT.md](docs/FORMAT.md).
 - PDF çıktısı editör görünümüne yakındır ama piksel eşliği iddia etmez. E-imza paneli ve editör filigranı çizilmez.
 - E-imza (`sign.sgn`) doğrulanmaz ve üretilmez; imzalama UYAP/e-imza araçlarıyla yapılır.
 - Sıkı doğrulama "editörde açılır" garantisi değildir; bilinen yapısal hataları yakalar.
-- DOCX → UDF dönüşümünde liste numaraları, dipnotlar ve metin kutuları düz paragrafa iner. UDF'de başlık türü yoktur;
-  Word başlıkları kalın ve büyük punto olarak taşınır.
+- DOCX → UDF: yazı tipi, punto, renk, hizalama, girinti ve satır aralığı Word stillerinden çözülür. UDF'de karşılığı olmayan
+  yapılar metin olarak korunur: liste numarası paragrafın başına, dipnot numarasıyla belgenin sonuna, metin kutusu bulunduğu
+  paragrafın ardına yazılır. Word başlığı, görünümü korunan olağan bir paragraf olur. Hücre dolgu rengi taşınmaz.
+- Editör Windows-1254 dışındaki karakterleri (₺, ≥, → gibi) `?` basar; yazıcı bunların yerine okunur karşılık yazar (₺ → TL).
+
+### Yol haritası
+
+`uyap-udf`, Türk hukuku için planlanan bir dizi açık kaynak projenin ilkidir. Sıradaki projeler henüz plan aşamasındadır;
+yayımlanmış bir şey yoktur. Öneriler için konu (issue) açabilirsiniz.
 
 Katkı için: [CONTRIBUTING.md](CONTRIBUTING.md). Lisans: [MIT](LICENSE).
 
@@ -106,7 +113,7 @@ pure Python — no Java, no UYAP editor required.
 
 - **Read** any UDF into a typed document model (paragraphs, runs, tables, images, page breaks, header/footer, form fields).
 - **Convert** UDF → plain text, Markdown, PDF (ReportLab, honours fonts, tab stops, tables, images) and DOCX.
-- **Import** DOCX → UDF (headings, tables, images, basic formatting).
+- **Import** DOCX → UDF (Word styles, lists, footnotes, tables, images).
 - **Write** UDF files that open in the official editor, from plain text or from styled paragraphs.
 - **Validate** structure in normal mode (what real UYAP files satisfy) or strict mode (what the editor is known to open).
 
@@ -170,7 +177,18 @@ exactly this.
 
 Not affiliated with UYAP or the Turkish Ministry of Justice; the format was inferred by observation. PDF output is
 close to, not pixel-identical with, the editor. E-signatures are neither verified nor produced. Strict validation is
-not a guarantee that the editor will open a file. DOCX lists, footnotes and text boxes are flattened.
+not a guarantee that the editor will open a file.
+
+DOCX → UDF resolves fonts, sizes, colours, alignment, indents and spacing from Word styles. Structures UDF has no equivalent
+for are kept as text: list numbers go in front of the paragraph, footnotes to the end of the document with their number, and
+text boxes after the paragraph that holds them. Word headings become ordinary paragraphs that keep their look. Cell shading
+is not carried over. The editor prints characters outside Windows-1254 (₺, ≥, →) as `?`, so the writer replaces them with a
+readable equivalent (₺ → TL).
+
+### Roadmap
+
+`uyap-udf` is the first of a planned series of open-source projects for Turkish law. The next ones are still plans; nothing
+else has been released yet. Suggestions are welcome as issues.
 
 Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md) (synthetic data only; CI runs a personal-data guard,
 `tools/pii_scan.py`). Changes: [CHANGELOG.md](CHANGELOG.md). License: [MIT](LICENSE).
