@@ -128,3 +128,20 @@ def test_docx_content_controls_are_not_dropped(tmp_path: Path):
     assert U.from_docx(tmp_path / "s.docx", tmp_path / "s.udf")
     doc, _ = U.parse(tmp_path / "s.udf")
     assert U.to_plain_text(doc).split("\n")[:2] == ["Önce", "Alan içi ğüş"]
+
+
+def test_from_docx_page_size_is_numeric(tmp_path):
+    """UYAP editörü mediaSizeName="A4" yazılmış belgeyi açmaz (NullPointerException); sayı olmalı."""
+    docx = pytest.importorskip("docx")
+    import zipfile
+
+    import uyap_udf as U
+    d = docx.Document()
+    d.add_paragraph("Örnek")
+    d.save(str(tmp_path / "a.docx"))
+    assert U.from_docx(tmp_path / "a.docx", tmp_path / "a.udf")
+    xml = zipfile.ZipFile(tmp_path / "a.udf").read("content.xml")
+    assert b'mediaSizeName="1"' in xml and U.validate(tmp_path / "a.udf").gecerli
+    with zipfile.ZipFile(tmp_path / "b.udf", "w") as z:
+        z.writestr("content.xml", xml.replace(b'mediaSizeName="1"', b'mediaSizeName="A4"'))
+    assert any("mediaSizeName" in h for h in U.validate(tmp_path / "b.udf").hatalar)

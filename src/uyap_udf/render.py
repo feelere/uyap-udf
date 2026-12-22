@@ -104,6 +104,8 @@ def _adaylar(a: str, idx: int) -> list:
     for yedek in _YEDEK_DOSYALAR.get(a, []):
         liste += [yedek[idx], yedek[0]]
     return liste
+
+
 _kayitli: dict[tuple[str, bool, bool], str] = {}
 
 
@@ -113,6 +115,13 @@ def _font_bul(dosya: str) -> Path | None:
         if p.exists():
             return p
     return None
+
+
+def _vera(idx: int) -> Path | None:
+    """ReportLab ile her kurulumda gelen Vera: Türkçe harfleri tam, son gömülebilir yedek."""
+    import reportlab
+    p = Path(reportlab.__file__).parent / "fonts" / ("Vera.ttf", "VeraBd.ttf", "VeraIt.ttf", "VeraBI.ttf")[idx]
+    return p if p.exists() else None
 
 
 def font_adi(aile: str, kalin: bool, italik: bool) -> str:
@@ -127,6 +136,8 @@ def font_adi(aile: str, kalin: bool, italik: bool) -> str:
         p = next((x for x in map(_font_bul, _adaylar(a, idx)) if x is not None and _turkce_destekli(x)), None)
         if p is None and a != "times new roman":
             return font_adi("Times New Roman", kalin, italik)
+        if p is None:
+            p = _vera(idx)
         if p is None:
             # Türkçe glifli hiçbir yazı tipi yok: PDF yine üretilir ama ğ ş ı İ '■' çıkar. Sessiz kalmaz, bir kez uyarır.
             global _uyarildi

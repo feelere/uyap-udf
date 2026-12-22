@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- PDF: when no system font has Turkish glyphs, ReportLab's bundled Vera is embedded before falling back to Helvetica.
+- Fixed: DOCX → UDF wrote `mediaSizeName="A4"`; the UYAP editor expects a number (`1` = A4) and refused to open the
+  file (NullPointerException). The validator now rejects a non-numeric `mediaSizeName`.
+
 ## 0.1.0 — 2026-12-20
 
 First public release.

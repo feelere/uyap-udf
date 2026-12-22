@@ -378,11 +378,12 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         pass
 
     # ── build UDF XML ──
+    # mediaSizeName sayıdır (1 = A4): "A4" yazılırsa editör NullPointerException ile belgeyi AÇMAZ (22.12.2026 ölçümü).
     udf_xml = f'''<?xml version="1.0" encoding="UTF-8" ?>
 <template format_id="1.8">
 <content><![CDATA[{"".join(content_buffer)}]]></content>
 <properties>
-<pageFormat mediaSizeName="A4"
+<pageFormat mediaSizeName="1"
   leftMargin="{left_margin}" rightMargin="{right_margin}"
   topMargin="{top_margin}" bottomMargin="{bottom_margin}"
   paperOrientation="{orientation}"

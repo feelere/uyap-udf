@@ -127,6 +127,12 @@ def udf_dogrula(kaynak: str | Path | bytes, siki: bool = False) -> DogrulamaSonu
     elif s.format_id != "1.8":
         (s.hatalar if siki else s.uyarilar).append(f"format_id={s.format_id} (sınanan sürüm 1.8)")
 
+    sayfa = kok.find("properties/pageFormat")
+    boyut = sayfa.get("mediaSizeName") if sayfa is not None else None
+    if boyut is not None and not boyut.strip().isdigit():
+        # Editör sayı bekler (1 = A4); "A4" yazılmış belge NullPointerException ile hiç açılmaz.
+        s.hatalar.append(f"pageFormat mediaSizeName sayı değil: {boyut!r} (A4 için 1); UYAP editörü belgeyi açmaz")
+
     # 3) Metin tamponu
     icerik = kok.find("content")
     if icerik is None:

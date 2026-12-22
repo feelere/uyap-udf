@@ -203,6 +203,7 @@ def _yeni_font_ortami(monkeypatch, dizinler):
     monkeypatch.setattr(render, "_font_dizinleri", lambda: list(dizinler))
     monkeypatch.setattr(render, "_kayitli", {})
     monkeypatch.setattr(render, "_uyarildi", False)
+    monkeypatch.setattr(render, "_vera", lambda idx: None)     # ReportLab'in kendi yedeği de yok
     monkeypatch.setattr(render.pdfmetrics, "getRegisteredFontNames", lambda: [])
     return render
 
@@ -228,6 +229,16 @@ def test_font_missing_turkish_glyphs_warns_once(tmp_path, monkeypatch):
     with w.catch_warnings():
         w.simplefilter("error")
         assert render.font_adi("Arial", True, False) == "Helvetica-Bold"   # ikinci kez uyarmaz
+
+
+def test_font_missing_falls_back_to_reportlab_vera(tmp_path, monkeypatch, recwarn):
+    pytest.importorskip("reportlab")
+    from uyap_udf import render
+    vera = render._vera
+    _yeni_font_ortami(monkeypatch, [tmp_path])
+    monkeypatch.setattr(render, "_vera", vera)
+    assert render.font_adi("Times New Roman", False, False) == "udf-timesnewroman-0"     # gömülür, uyarı yok
+    assert not [x for x in recwarn if x.category is RuntimeWarning]
 
 
 def test_font_without_turkish_glyphs_is_skipped(tmp_path, monkeypatch):
