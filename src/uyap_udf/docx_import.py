@@ -21,45 +21,30 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from docx import Document
-from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import parse_xml
 from docx.oxml.ns import qn
 from docx.table import Table as DocxTable
 from docx.text.paragraph import Paragraph as DocxPara
 from docx.text.run import Run
 
+from ._docx_bicim import Bicimler, _par_ozellikleri
 from ._log import logger
-from .basilir import basilir
+from .basilir import basilir, tam_punto
 
 BOS_PARAGRAF = '<paragraph Alignment="0">{}</paragraph>'
 
 # ── helpers ─────────────────────────────────────────────────────────
 
-def _alignment_to_udf(align) -> int:
-    mapping = {
-        WD_ALIGN_PARAGRAPH.LEFT: 0,
-        WD_ALIGN_PARAGRAPH.CENTER: 1,
-        WD_ALIGN_PARAGRAPH.RIGHT: 2,
-        WD_ALIGN_PARAGRAPH.JUSTIFY: 3,
-    }
-    return mapping.get(align, 0)
+def _pt(twip: float) -> float:
+    return round(twip / 20.0, 2)
 
 
-def _twips_to_points(length: float | None) -> float:
-    """python-docx uzunluğu (Length = EMU tamsayısı) → punto. Ad tarihseldir: girdi twip değil EMU'dur
-    (önceden 20'ye bölünüyordu; 36 pt girinti 22860 pt çıkıyordu)."""
-    if length is None:
-        return 0.0
-    return round(length / 12700.0, 2)
-
-
-def _line_spacing(value) -> float:
+def _line_spacing(line: float | None, kural: str) -> float:
     """Word satır aralığı → UDF LineSpacing. UDF'te değer EK orandır (0.0 = tek, 0.5 = bir buçuk satır); Word çarpanı (1.5)
-    aynen yazılırsa satırlar iki buçuk kat açılır. Kesin aralık (Length) 12 puntonun tek satır yüksekliğine oranlanır."""
-    from docx.shared import Length
-    if value is None:
+    aynen yazılırsa satırlar iki buçuk kat açılır. Kesin aralık (punto) 12 puntonun tek satır yüksekliğine oranlanır."""
+    if line is None:
         return 0.0
-    carpan = value.pt / (12.0 * 1.15) if isinstance(value, Length) else float(value)
+    carpan = line / 240.0 if kural == "auto" else line / 20.0 / (12.0 * 1.15)
     return round(max(0.0, carpan - 1.0), 2)
 
 
@@ -79,92 +64,7 @@ def _emu_to_points(emu: int | None) -> float:
     return emu / 12700.0
 
 
-def _resolve_font(run) -> str:
-    """Get the font family from a run element."""
-    rPr = run._r.find(qn("w:rPr"))
-    if rPr is not None:
-        rFonts = rPr.find(qn("w:rFonts"))
-        if rFonts is not None:
-            return rFonts.get(qn("w:ascii")) or rFonts.get(qn("w:hAnsi")) or "Times New Roman"
-    return "Times New Roman"
-
-
-def _resolve_size(run) -> float:
-    """Get font size in points."""
-    rPr = run._r.find(qn("w:rPr"))
-    if rPr is not None:
-        sz = rPr.find(qn("w:sz"))
-        if sz is not None:
-            try:
-                return int(sz.get(qn("w:val"), "20")) / 2.0
-            except (ValueError, TypeError):
-                pass
-    return 12.0
-
-
-def _is_bold(run) -> bool:
-    rPr = run._r.find(qn("w:rPr"))
-    if rPr is not None:
-        b = rPr.find(qn("w:b"))
-        if b is not None:
-            val = b.get(qn("w:val"), "true")
-            return val != "false" and val != "0"
-    return False
-
-
-def _is_italic(run) -> bool:
-    rPr = run._r.find(qn("w:rPr"))
-    if rPr is not None:
-        i = rPr.find(qn("w:i"))
-        if i is not None:
-            val = i.get(qn("w:val"), "true")
-            return val != "false" and val != "0"
-    return False
-
-
-def _is_underline(run) -> bool:
-    rPr = run._r.find(qn("w:rPr"))
-    if rPr is not None:
-        u = rPr.find(qn("w:u"))
-        if u is not None:
-            val = u.get(qn("w:val"), "single")
-            return val != "none" and val != ""
-    return False
-
-
-def _get_color(run) -> int | None:
-    rPr = run._r.find(qn("w:rPr"))
-    if rPr is not None:
-        color_elem = rPr.find(qn("w:color"))
-        if color_elem is not None:
-            hex_val = color_elem.get(qn("w:val"))
-            if hex_val and len(hex_val) == 6:
-                try:
-                    r = int(hex_val[0:2], 16)
-                    g = int(hex_val[2:4], 16)
-                    b = int(hex_val[4:6], 16)
-                    return (r << 16) | (g << 8) | b
-                except ValueError:
-                    pass
-    return None
-
-
 # ── main converter ───────────────────────────────────────────────────
-
-def _heading_level(para) -> int:
-    """Word başlık stili düzeyi (Heading 1 / Başlık 1 / Title → 1); başlık değilse 0. UDF'de başlık türü yok:
-    başlık kalın ve büyük punto olarak taşınır."""
-    try:
-        ad = (para.style.name or "").strip().lower()
-    except Exception:
-        return 0
-    if ad in ("title", "konu başlığı", "başlık"):
-        return 1
-    for on in ("heading ", "başlık "):
-        if ad.startswith(on) and ad[len(on):].isdigit():
-            return int(ad[len(on):])
-    return 0
-
 
 def _tek(deger: str) -> str:
     """Öznitelik değeri: tırnak da kaçar (yazı tipi adında tırnak geçen belge bozuk XML üretiyordu)."""
@@ -181,6 +81,8 @@ def _onar(document) -> None:
     """python-docx'in tanımadığı ama Word'ün açtığı değerler bellekte düzeltilir. Gerçek büro belgesinde jc="start" bütün
     çevirmeyi durduruyordu; ondalıklı ya da birimli ölçü de aynı hatayı verir. Dosyaya yazılmaz."""
     kokler = [document.element] + [k._element for b in document.sections for k in (b.header, b.footer) if not k.is_linked_to_previous]
+    kokler += [document.styles.element] + [r.target_part._element for r in document.part.rels.values()
+                                           if r.reltype.endswith("/numbering") and hasattr(r.target_part, "_element")]
     for kok in kokler:
         for jc in kok.iter(qn("w:jc")):
             deger = jc.get(qn("w:val"), "")
@@ -258,7 +160,7 @@ class _Numara:
         """(numId, düzey): paragrafın kendisinden, yoksa stil zincirinden."""
         ppr, stil = para._p.pPr, para.style
         numid = duzey = None
-        while True:
+        for _ in range(50):                              # kendine dayanan stil (basedOn döngüsü) çevirmeyi kilitliyordu
             np = ppr.find(qn("w:numPr")) if ppr is not None else None
             if np is not None:
                 duzey = duzey or self._deger(np, "w:ilvl", None)
@@ -266,19 +168,20 @@ class _Numara:
             if numid is not None or stil is None:
                 return numid, duzey or "0"
             ppr, stil = stil._element.find(qn("w:pPr")), stil.base_style
+        return numid, duzey or "0"
 
-    def al(self, para) -> tuple[str, float]:
-        """(paragraf başına yazılacak numara, sol girinti). Liste değilse ("", 0)."""
+    def al(self, para) -> tuple[str, dict]:
+        """(paragraf başına yazılacak numara, numara düzeyinin girintisi). Liste değilse ("", {})."""
         if not self.num:
-            return "", 0.0
+            return "", {}
         numid, duzey = self._numpr(para)
         if numid not in self.num:                       # numId=0: numara kaldırılmış
-            return "", 0.0
+            return "", {}
         soyut, basla = self.num[numid]
         duzeyler = self.soyut.get(soyut, {})
         lv = duzeyler.get(duzey)
         if lv is None:
-            return "", 0.0
+            return "", {}
         sayac = self.sayac.setdefault(soyut, {})
         if numid not in self.gorulen:
             self.gorulen.add(numid)
@@ -289,9 +192,11 @@ class _Numara:
         for d in [d for d in sayac if int(d) > int(duzey)]:
             del sayac[d]
         ind = lv.find(qn("w:pPr") + "/" + qn("w:ind"))
-        sol = 0.0
-        if ind is not None:
-            sol = max(0.0, (float(ind.get(qn("w:left")) or ind.get(qn("w:start")) or 0) - float(ind.get(qn("w:hanging")) or 0)) / 20)
+        # Numaralandırma stilden geliyorsa stilin kendi girintisi düzeyinkinden önce gelir.
+        kendi = para._p.pPr is not None and para._p.pPr.find(qn("w:numPr")) is not None
+        stil = para.style._element.find(qn("w:pPr") + "/" + qn("w:ind")) if para.style is not None else None
+        sol = _par_ozellikleri(ind.getparent()) if ind is not None and (kendi or stil is None) else {}
+        sol = {k: v for k, v in sol.items() if k in ("left", "right", "firstLine", "hanging")}
         if self._deger(lv, "w:numFmt", "decimal") == "bullet":
             return "• ", sol
         metin = self._deger(lv, "w:lvlText", "")
@@ -352,7 +257,7 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
     content_buffer: list[str] = []
     elements: list[str] = []
     current_offset = 0
-    numara, not_metni = _Numara(document), _notlar(document)
+    numara, not_metni, bicimler = _Numara(document), _notlar(document), Bicimler(document)
     kullanilan_notlar: list[str] = []
 
     # ── page format (section properties) ──
@@ -376,21 +281,20 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         current_offset += len(metin)
         return elem
 
-    def bicim(run=None, heading: int = 0) -> str:
-        if run is None:
+    def bicim(p=None, run=None) -> str:
+        """Word'ün hesapladığı biçim; paragraf verilmezse (ek satırlar) dilekçe varsayılanı."""
+        if p is None:
             return 'family="Times New Roman" size="12"'
-        size = _resolve_size(run)
-        if heading:
-            size = max(size, {1: 16, 2: 14}.get(heading, 13))
-        s = f'family="{_tek(_resolve_font(run))}" size="{size}"'
-        if _is_bold(run) or heading:
-            s += ' bold="true"'
-        if _is_italic(run):
-            s += ' italic="true"'
-        if _is_underline(run):
-            s += ' underline="true"'
-        color = _get_color(run)
-        return s if color is None else s + f' foreground="{color}"'
+        b = bicimler.run(p, run)
+        s = f'family="{_tek(b["family"])}" size="{tam_punto(b["size"])}"'
+        for ad, oz in (("b", "bold"), ("i", "italic"), ("u", "underline")):
+            if b.get(ad):
+                s += f' {oz}="true"'
+        renk = b.get("renk")
+        # Beyaza yakın yazı Word'de koyu hücre dolgusunun üstündedir; dolgu UDF'e taşınmadığından görünmez kalırdı.
+        if renk is None or min(renk >> 16 & 255, renk >> 8 & 255, renk & 255) >= 0xD0:
+            return s
+        return s + f' foreground="{renk}"'
 
     def resimler(r, part) -> list[str]:
         """Run'daki resimler (DrawingML ve eski VML). Sayfaya sığmayan resim oranı korunarak küçültülür: editör sığmayan
@@ -429,35 +333,41 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
     def process_paragraph(para, hucrede: bool = False) -> str:
         """Bir Word paragrafı → UDF paragrafı. Satır sonu (<w:br/>) yeni paragraf, sayfa sonu <page-break> olur;
         metin kutusundaki paragraflar arkasından gelir."""
-        pf = para.paragraph_format
-        heading = _heading_level(para)
-        on_ek, liste_sol = numara.al(para)
-        left_indent = _twips_to_points(pf.left_indent) if pf.left_indent is not None else liste_sol
+        p = para._p
+        on_ek, liste_ind = numara.al(para)
+        oz = bicimler.paragraf(p, liste_ind)
+        asili = oz.get("hanging", 0.0)
+        ilk_satir = -asili if asili else oz.get("firstLine", 0.0)
+        ustunde, altinda = (14.0 if oz.get(f"{y}Autospacing") else _pt(oz.get(y, 0.0)) for y in ("before", "after"))
+        if oz.get("contextualSpacing"):                  # aynı stildeki komşu paragrafla arada boşluk bırakılmaz
+            onceki, sonraki = p.getprevious(), p.getnext()
+            ayni = [k is not None and k.tag == p.tag and bicimler.stil_kimligi(k) == bicimler.stil_kimligi(p) for k in (onceki, sonraki)]
+            ustunde, altinda = 0.0 if ayni[0] else ustunde, 0.0 if ayni[1] else altinda
         cikti: list[str] = []
         parcalar: list[str] = []
         kutular: list = []
-        son_bicim = bicim()
+        son_bicim = bicim(p)
 
         def kapat() -> None:
             para_attrs = (
-                f'Alignment="{_alignment_to_udf(para.alignment)}" '
-                f'LeftIndent="{left_indent}" '
-                f'RightIndent="{_twips_to_points(pf.right_indent)}" '
-                f'FirstLineIndent="{_twips_to_points(pf.first_line_indent) if not cikti else 0.0}" '
-                f'LineSpacing="{_line_spacing(pf.line_spacing)}" '
-                f'SpaceAbove="{_twips_to_points(pf.space_before) if not cikti else 0.0}" '
-                f'SpaceBelow="{_twips_to_points(pf.space_after)}"'
+                f'Alignment="{oz.get("jc", 0)}" '
+                f'LeftIndent="{_pt(oz.get("left", 0.0))}" '
+                f'RightIndent="{_pt(oz.get("right", 0.0))}" '
+                f'FirstLineIndent="{_pt(ilk_satir) if not cikti else 0.0}" '
+                f'LineSpacing="{_line_spacing(oz.get("line"), oz.get("lineRule", "auto"))}" '
+                f'SpaceAbove="{ustunde if not cikti else 0.0}" '
+                f'SpaceBelow="{altinda}"'
             )
             # UYAP yapısı: her paragraf 1 karakterlik satır sonu run'ıyla biter (Doküman Editörü böyle yazar).
             cikti.append(f"<paragraph {para_attrs}>{''.join(parcalar)}{yaz(chr(10), son_bicim)}</paragraph>")
             parcalar.clear()
 
-        if pf.page_break_before and not hucrede and elements:
+        if oz.get("pageBreakBefore") and not hucrede and elements:
             cikti.append(sayfa_sonu())
         for r in _runlar(para._p):
             run = Run(r, para)
             parcalar += resimler(r, para.part)
-            b = bicim(run, heading)
+            b = bicim(p, r)
             if on_ek and run.text:
                 parcalar.append(yaz(basilir(on_ek), b))
                 on_ek = ""

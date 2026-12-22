@@ -52,7 +52,7 @@ def test_docx_to_udf_keeps_turkish_text_table_and_heading(tmp_path: Path):
     assert len(tablolar) == 1 and tablolar[0].columnCount == 2
     baslik = doc.elements[0]
     assert all(r.bold for r in baslik.runs if r.length > 1)
-    assert max(r.size or 0 for r in baslik.runs) >= 16
+    assert {(r.size, r.bold) for r in baslik.runs if r.length > 1} == {(14, True)}, "Heading 1 stilinin kendi biçimi"
 
 
 def test_udf_to_docx_has_no_stray_newlines(tmp_path: Path):

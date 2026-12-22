@@ -15,6 +15,10 @@
 - Fixed: the editor prints every character outside Windows-1254 as `?` (₺, ≥, →, ☐, Greek, U+2011…). DOCX → UDF and
   `udf_yaz` now write a readable equivalent (₺ → TL; `basilabilir=False` turns it off) and the validator warns.
 - Fixed: DOCX files with `start`/`end` alignment or decimal/unit measures (accepted by Word) aborted the conversion.
+- DOCX → UDF: font, size, alignment, indents and spacing are resolved the way Word does (document defaults, theme fonts, table
+  style, `basedOn` chain, character style, direct formatting); before, anything coming from a style was lost.
+- Fixed: font sizes are written as whole numbers; the editor silently draws `14.0` or `10.5` at 12 pt. The validator warns.
+- Fixed: a style based on itself froze DOCX → UDF when the document had lists.
 - UDF → DOCX: pictures keep their size and are also exported from table cells; landscape pages are really landscape.
 - PDF: rows with their own `columnSpans` are drawn with those widths; pictures and rows taller than a page no longer
   abort the conversion. Numbered paragraphs show their number in PDF, DOCX, Markdown and plain text, as in the editor.

@@ -194,6 +194,8 @@ def udf_dogrula(kaynak: str | Path | bytes, siki: bool = False) -> DogrulamaSonu
             if r and stil_adlari and r not in stil_adlari:
                 s.uyarilar.append(f"Paragraf {i}: tanımsız stil '{r}'")
                 break
+    if kesirli := sorted({c.get("size") for c in elemanlar.iter() if "." in (c.get("size") or "")}):
+        s.uyarilar.append(f"Tamsayı olmayan punto ({', '.join(kesirli[:5])}): editör 12 punto çizer")
     if siki:
         # UYAP Editör'ün kaydettiği belgede metnin son satır sonu hiçbir run'a bağlı olmayabilir (kapsanmayan tek
         # karakter '\n'). Yalnız bu tek son '\n' tolere edilir.

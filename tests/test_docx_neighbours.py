@@ -97,7 +97,7 @@ def test_list_numbers_are_written(tmp_path):
     d.add_paragraph("stilden", style="List Number")
     doc, metin = _cevir(d, tmp_path)
     assert metin.split("\n") == ["1. a", "1.a) b", "1.b) c", "IV- ç", "2. d", "2.a) e", "• f", "7. g", "numarasız", "1. stilden"]
-    assert doc.elements[0].LeftIndent == 18
+    assert (doc.elements[0].LeftIndent, doc.elements[0].FirstLineIndent) == (36, -18), "numara 18 pt'de, metin 36 pt'de"
 
 
 def test_special_characters_and_breaks(tmp_path):
@@ -144,7 +144,7 @@ def test_images_fit_page_and_foreign_formats(tmp_path):
     assert metin.endswith("[GÖRSEL]")
 
 
-@pytest.mark.parametrize("word, udf", [(None, 0.0), (1.0, 0.0), (1.5, 0.5), (0.8, 0.0)])
+@pytest.mark.parametrize("word, udf", [(None, 0.15), (1.0, 0.0), (1.5, 0.5), (0.8, 0.0)])
 def test_line_spacing_is_extra_ratio_both_ways(tmp_path, word, udf):
     d = docx.Document()
     d.add_paragraph("a").paragraph_format.line_spacing = word
@@ -185,5 +185,5 @@ def test_values_word_accepts_but_python_docx_rejects(tmp_path):
     doc, metin = _cevir(d, tmp_path)
     assert [p.Alignment for p in doc.elements] == [0, 2, 1, 3, 3, 3] and metin.startswith("start\nend")
     p = doc.elements[0]
-    assert (p.LeftIndent, p.RightIndent, p.SpaceBefore, p.SpaceAfter, p.LineSpacing) == (36, 36, 6, 0, 0.15)
+    assert (p.LeftIndent, p.RightIndent, p.SpaceBefore, p.SpaceAfter, p.LineSpacing) == (36, 36, 6, 10, 0.15), "okunamayan 'after' stilden gelir"
     assert doc.page_format.leftMargin == pytest.approx(56.7, abs=.1)

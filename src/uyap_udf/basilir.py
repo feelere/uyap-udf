@@ -28,6 +28,13 @@ _YUNAN = dict(zip("αβγδεζηθικλμνξοπρςστυφχψω", (
 _UST = {c: str(i) for i, c in enumerate("⁰¹²³⁴⁵⁶⁷⁸⁹")} | {"⁺": "+", "⁻": "-", "ⁿ": "n"}
 _USTLER = re.compile(f"[{''.join(_UST)}]+")
 _GORUNMEZ = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff\ufe00-\ufe0f]")
+
+
+def tam_punto(boyut: float) -> int:
+    """Editör yalnız tamsayı puntoyu okur: size="14.0" ya da "10.5" yazılan metin sessizce 12 punto çizilir (22.12.2026)."""
+    return max(1, int(boyut + 0.5))
+
+
 _SERBEST = "\ufffc"                 # resim yer tutucusu
 
 

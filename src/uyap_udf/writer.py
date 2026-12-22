@@ -22,6 +22,8 @@ from dataclasses import dataclass, field, replace
 from html import escape
 from pathlib import Path
 
+from .basilir import basilir, tam_punto
+
 SOL, ORTA, SAG, IKI_YANA = 0, 1, 2, 3
 KENAR_PT = 42.525000000000006            # kanıtlı örnekteki kenar boşlukları (1,5 cm)
 GECERSIZ = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
@@ -110,7 +112,7 @@ def metinden_paragraflar(metin: str) -> list[Paragraf]:
 
 
 def _run(baslangic: int, uzunluk: int, p: Parca, yazi_tipi: str, boyut: float) -> str:
-    oz = [f'family="{escape(yazi_tipi, quote=True)}"', f'size="{boyut:g}"', 'resolver="hvl-default"']
+    oz = [f'family="{escape(yazi_tipi, quote=True)}"', f'size="{tam_punto(boyut)}"', 'resolver="hvl-default"']
     if p.kalin:
         oz.append('bold="true"')
     if p.italik:
@@ -163,7 +165,7 @@ def content_xml_uret(paragraflar: Sequence[Paragraf], yazi_tipi: str = "Times Ne
     stiller = ('<styles><style name="default" description="Geçerli" family="Dialog" size="12" bold="false" '
                'italic="false" foreground="-13421773" '
                'FONT_ATTRIBUTE_KEY="javax.swing.plaf.FontUIResource[family=Dialog,name=Dialog,style=plain,size=12]" />'
-               f'<style name="hvl-default" family="{escape(yazi_tipi, quote=True)}" size="{boyut:g}" description="Gövde" /></styles>')
+               f'<style name="hvl-default" family="{escape(yazi_tipi, quote=True)}" size="{tam_punto(boyut)}" description="Gövde" /></styles>')
     return ('<?xml version="1.0" encoding="UTF-8" ?>\n\n<template format_id="1.8" >\n<content><![CDATA['
             + metin + "]]></content>\n" + ozellikler + "\n" + "\n".join(elemanlar) + "\n" + stiller + "\n</template>\n")
 
@@ -174,7 +176,6 @@ def udf_yaz(icerik: str | Iterable[Paragraf], hedef: str | Path, yazi_tipi: str 
     """Paragrafları (veya düz metni) UDF olarak yazar ve doğrular. Dönüş: hedef yol.
     kesme=True: ek ayıran düz kesme (') tipografik kesmeye (’) çevrilir (kesme_birlestir).
     basilabilir=True: editörün "?" bastığı karakterler okunur karşılığına çevrilir (₺ → TL; bkz. basilir)."""
-    from .basilir import basilir
     from .checker import udf_dogrula
     from .parser import parse_udf, udf_content_to_plain_text
 
