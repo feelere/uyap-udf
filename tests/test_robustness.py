@@ -81,7 +81,7 @@ def test_overflowing_offset_flagged_by_validator():
 
 
 HARFLER = ("abcçdefgğhıijklmnoöprsştuüvyzABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZ0123456789 "
-           ".,;:!?()[]{}'\"’“”–—-/\\&<>%€₺§°\t")
+           ".,;:!?()[]{}'\"’“”–—-/\\&<>%€§°\t")
 
 
 @pytest.mark.parametrize("tohum", range(250))

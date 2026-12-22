@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import base64
 import io
-import unicodedata
+import re
 import zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -29,6 +29,7 @@ from docx.text.paragraph import Paragraph as DocxPara
 from docx.text.run import Run
 
 from ._log import logger
+from .basilir import basilir
 
 BOS_PARAGRAF = '<paragraph Alignment="0">{}</paragraph>'
 
@@ -170,21 +171,35 @@ def _tek(deger: str) -> str:
     return escape(deger, {'"': "&quot;"})
 
 
-def _bmp(metin: str) -> str:
-    """BMP dışı karakter (emoji, 𝐀 gibi süslü harf) offset'i kaydırır ve editör belgeyi hiç açmaz: önce düz karşılığı
-    (𝐀 → A), karşılığı yoksa □ yazılır; metnin kalanı korunur."""
-    if all(ord(c) < 0x10000 for c in metin):
-        return metin
-    cikti = []
-    for c in metin:
-        if ord(c) >= 0x10000:
-            duz = unicodedata.normalize("NFKC", c)
-            if len(duz) != 1 or ord(duz) >= 0x10000:
-                logger.warning(f"DOCX'te UDF'in taşıyamadığı karakter □ yapıldı: U+{ord(c):X}")
-                duz = "□"
-            c = duz
-        cikti.append(c)
-    return "".join(cikti)
+_HIZALAR = {"start": "left", "end": "right", "left": "left", "right": "right", "center": "center"}
+_OLCULER = {"ind": ("left", "right", "start", "end", "firstLine", "hanging"), "spacing": ("before", "after", "line"),
+            "pgMar": ("left", "right", "top", "bottom", "header", "footer", "gutter"), "pgSz": ("w", "h")}
+_BIRIM = {"": 1, "pt": 20, "in": 1440, "cm": 1440 / 2.54, "mm": 1440 / 25.4, "pc": 240, "pi": 240}
+
+
+def _onar(document) -> None:
+    """python-docx'in tanımadığı ama Word'ün açtığı değerler bellekte düzeltilir. Gerçek büro belgesinde jc="start" bütün
+    çevirmeyi durduruyordu; ondalıklı ya da birimli ölçü de aynı hatayı verir. Dosyaya yazılmaz."""
+    kokler = [document.element] + [k._element for b in document.sections for k in (b.header, b.footer) if not k.is_linked_to_previous]
+    for kok in kokler:
+        for jc in kok.iter(qn("w:jc")):
+            deger = jc.get(qn("w:val"), "")
+            jc.set(qn("w:val"), _HIZALAR.get(deger, "both" if deger else "left"))
+        for etiket, adlar in _OLCULER.items():
+            for e in kok.iter(qn(f"w:{etiket}")):
+                for ad in adlar:
+                    v = e.get(qn(f"w:{ad}"))
+                    if v is None:
+                        continue
+                    m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)(pt|in|cm|mm|pc|pi|)\s*", v)
+                    if m is None:
+                        del e.attrib[qn(f"w:{ad}")]
+                    else:
+                        e.set(qn(f"w:{ad}"), str(round(float(m[1]) * _BIRIM[m[2]])))
+                for yeni, eski in (("start", "left"), ("end", "right")):
+                    v = e.get(qn(f"w:{yeni}"))
+                    if v is not None and e.get(qn(f"w:{eski}")) is None:
+                        e.set(qn(f"w:{eski}"), v)
 
 
 _SARAN = ("w:hyperlink", "w:ins", "w:moveTo", "w:smartTag", "w:fldSimple", "w:customXml")
@@ -329,6 +344,7 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
     docx_path, udf_path = Path(docx_path), Path(udf_path)
     try:
         document = Document(str(docx_path))
+        _onar(document)
     except Exception as e:
         logger.error(f"DOCX yuklenemedi ({docx_path.name}): {e}")
         return False
@@ -443,7 +459,7 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
             parcalar += resimler(r, para.part)
             b = bicim(run, heading)
             if on_ek and run.text:
-                parcalar.append(yaz(on_ek, b))
+                parcalar.append(yaz(basilir(on_ek), b))
                 on_ek = ""
             for c in r:                                  # öğe sırasıyla: metin, sekme, satır/sayfa sonu, dipnot
                 if c.tag == qn("w:br") and c.get(qn("w:type")) == "page":
@@ -465,12 +481,12 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
                     kutu = c.find(".//" + qn("w:txbxContent"))
                     if kutu is not None:
                         kutular.append(kutu)
-                    metin = _bmp(_oge_metni(c))
+                    metin = basilir(_oge_metni(c))
                 if metin:
                     parcalar.append(yaz(metin, b))
                     son_bicim = b
         if on_ek:                                        # metinsiz liste maddesi de numarasını taşır
-            parcalar.append(yaz(on_ek, son_bicim))
+            parcalar.append(yaz(basilir(on_ek), son_bicim))
         kapat()
         for kutu in kutular:
             cikti.append(paragraflar(kutu, para))
@@ -550,7 +566,7 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         ust_alt("header", section.header)
     process_block(document.element.body)
     for no, n in enumerate(kullanilan_notlar, 1):        # UDF'te dipnot yok: metin sonunda numarasıyla verilir
-        elements.append(BOS_PARAGRAF.format(yaz(f"[{no}] {_bmp(n)}", 'family="Times New Roman" size="10"') + yaz(chr(10), bicim())))
+        elements.append(BOS_PARAGRAF.format(yaz(f"[{no}] {basilir(n)}", 'family="Times New Roman" size="10"') + yaz(chr(10), bicim())))
     if section is not None:
         ust_alt("footer", section.footer)
 

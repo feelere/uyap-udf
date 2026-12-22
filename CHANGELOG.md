@@ -12,6 +12,9 @@
   oversized pictures came out blank in the editor; page breaks were lost; TIFF/WEBP pictures are converted to PNG.
 - Fixed: `LineSpacing` is an *extra* ratio in UDF (0.5 = one and a half lines). DOCX → UDF wrote Word's multiplier
   (single spacing became 2.2 lines) and UDF → DOCX wrote the extra ratio as the multiplier.
+- Fixed: the editor prints every character outside Windows-1254 as `?` (₺, ≥, →, ☐, Greek, U+2011…). DOCX → UDF and
+  `udf_yaz` now write a readable equivalent (₺ → TL; `basilabilir=False` turns it off) and the validator warns.
+- Fixed: DOCX files with `start`/`end` alignment or decimal/unit measures (accepted by Word) aborted the conversion.
 - UDF → DOCX: pictures keep their size and are also exported from table cells; landscape pages are really landscape.
 - PDF: rows with their own `columnSpans` are drawn with those widths; pictures and rows taller than a page no longer
   abort the conversion. Numbered paragraphs show their number in PDF, DOCX, Markdown and plain text, as in the editor.

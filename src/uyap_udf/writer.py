@@ -18,7 +18,7 @@ import os
 import re
 import zipfile
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import escape
 from pathlib import Path
 
@@ -169,15 +169,21 @@ def content_xml_uret(paragraflar: Sequence[Paragraf], yazi_tipi: str = "Times Ne
 
 
 def udf_yaz(icerik: str | Iterable[Paragraf], hedef: str | Path, yazi_tipi: str = "Times New Roman",
-            boyut: float = 12, uzerine_yaz: bool = False, kesme: bool = True) -> Path:
+            boyut: float = 12, uzerine_yaz: bool = False, kesme: bool = True,
+            basilabilir: bool = True) -> Path:
     """Paragrafları (veya düz metni) UDF olarak yazar ve doğrular. Dönüş: hedef yol.
-    kesme=True: ek ayıran düz kesme (') tipografik kesmeye (’) çevrilir (kesme_birlestir)."""
+    kesme=True: ek ayıran düz kesme (') tipografik kesmeye (’) çevrilir (kesme_birlestir).
+    basilabilir=True: editörün "?" bastığı karakterler okunur karşılığına çevrilir (₺ → TL; bkz. basilir)."""
+    from .basilir import basilir
     from .checker import udf_dogrula
     from .parser import parse_udf, udf_content_to_plain_text
 
     paragraflar = metinden_paragraflar(icerik) if isinstance(icerik, str) else list(icerik)
     if kesme:
         paragraflar, _ = kesme_birlestir(paragraflar)
+    if basilabilir:
+        paragraflar = [replace(p, parcalar=[x if BMP_DISI.search(x.metin) else replace(x, metin=basilir(x.metin))   # emoji reddi sürer
+                                         for x in p.parcalar]) for p in paragraflar]
     xml = content_xml_uret(paragraflar, yazi_tipi, boyut)
     hedef = Path(hedef)
     if hedef.suffix.lower() != ".udf":

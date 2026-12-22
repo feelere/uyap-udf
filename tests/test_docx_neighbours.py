@@ -109,7 +109,7 @@ def test_special_characters_and_breaks(tmp_path):
     d.add_page_break()
     d.add_paragraph("yeni sayfa").paragraph_format.page_break_before = True
     doc, metin = _cevir(d, tmp_path)
-    assert metin.startswith("emoji □ A & < > \" ₺\tsekme\nikinci satır-\n")
+    assert metin.startswith("emoji • A & < > \" TL\tsekme\nikinci satır-\n")
     assert metin.count("--- PAGE BREAK ---") == 2 and all(e.etkin for e in doc.elements if isinstance(e, U.PageBreak))
     assert 'A"b&c' in {r.family for r in doc.elements[1].runs}
 
@@ -152,3 +152,38 @@ def test_line_spacing_is_extra_ratio_both_ways(tmp_path, word, udf):
     assert doc.elements[0].LineSpacing == udf
     assert U.to_docx(tmp_path / "a.udf", tmp_path / "b.docx")
     assert docx.Document(str(tmp_path / "b.docx")).paragraphs[0].paragraph_format.line_spacing == (1 + udf if udf else None)
+
+
+def test_characters_the_editor_prints_as_question_mark(tmp_path):
+    """Gerçek büro belgelerinde bulundu: editör Windows-1254 dışındaki karakteri "?" basar."""
+    from uyap_udf.basilir import basilir, basilmayan
+    ornekler = {"1.000 ₺": "1.000 TL", "ε ve Ω": "epsilon ve ohm", "Σ": "Sigma", "ġEHRĠ aĢağı": "ŞEHRİ aşağı", "10⁴ m² x²ⁿ": "10^4 m² x^2n",
+                "a ≥ b → c": "a >= b -> c", "☐ ☑ ✓": "[ ] [x] [x]", "ﬁil Ⅳ №5": "fiil IV No5", "Čapek": "Capek",
+                "g\u0306 i\u0307": "ğ i", "bir\u200b\u2009iki\u2011üç": "bir iki-üç", "\uf0b7 madde": "• madde", "şğıİöçü “’—…€": "şğıİöçü “’—…€"}
+    for girdi, beklenen in ornekler.items():
+        assert basilir(girdi) == beklenen
+        assert not basilmayan(basilir(girdi))
+    d = docx.Document()
+    for g in ornekler:
+        d.add_paragraph(g)
+    assert _cevir(d, tmp_path)[1].split("\n") == list(ornekler.values())
+    U.write([U.Paragraf.duz("Bedel 5 ₺")], tmp_path / "y.udf")
+    assert U.udf_content_to_plain_text(U.parse(tmp_path / "y.udf")[0]) == "Bedel 5 TL"
+    U.write([U.Paragraf.duz("Б ₺")], tmp_path / "k.udf", basilabilir=False)
+    assert "Б ₺" in U.validate(tmp_path / "k.udf").uyarilar[0], "karşılığı olmayan karakter en azından bildirilir"
+
+
+def test_values_word_accepts_but_python_docx_rejects(tmp_path):
+    """Gerçek büro belgesinde bulundu: jc="start" bütün çevirmeyi hatayla durduruyordu."""
+    d = docx.Document()
+    for jc in ("start", "end", "center", "both", "numTab", "lowKashida"):
+        p = d.add_paragraph(jc)
+        p._p.get_or_add_pPr().append(_xml('<w:spacing w:line="276.4" w:before="6pt" w:after="bozuk"/>'))
+        p._p.pPr.append(_xml('<w:ind w:start="720.0" w:end="0.5in"/>'))
+        p._p.pPr.append(_xml(f'<w:jc w:val="{jc}"/>'))
+    d.sections[0]._sectPr.find(qn("w:pgMar")).set(qn("w:left"), "2cm")
+    doc, metin = _cevir(d, tmp_path)
+    assert [p.Alignment for p in doc.elements] == [0, 2, 1, 3, 3, 3] and metin.startswith("start\nend")
+    p = doc.elements[0]
+    assert (p.LeftIndent, p.RightIndent, p.SpaceBefore, p.SpaceAfter, p.LineSpacing) == (36, 36, 6, 0, 0.15)
+    assert doc.page_format.leftMargin == pytest.approx(56.7, abs=.1)

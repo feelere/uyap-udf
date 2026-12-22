@@ -24,6 +24,7 @@ import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .basilir import basilmayan
 from ._safety import content_oku
 
 try:
@@ -145,6 +146,8 @@ def udf_dogrula(kaynak: str | Path | bytes, siki: bool = False) -> DogrulamaSonu
     if BMP_DISI.search(tampon):
         # UYAP (Java) offset'leri UTF-16 birimiyle sayar; BMP dışı karakter (ör. emoji) offset kaymasına yol açar
         (s.hatalar if siki else s.uyarilar).append("Metinde BMP dışı karakter (ör. emoji) var: offset kayması riski")
+    if soru := basilmayan(tampon):
+        s.uyarilar.append(f"Editörün PDF'te '?' basacağı karakterler: {' '.join(soru[:12])}")
     if "\r" in tampon:
         (s.hatalar if siki else s.uyarilar).append("Metinde satır başı (\\r) karakteri var")
 
