@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1 — not released yet
+
+- One-page getting-started guides: `docs/ILK_ADIM.md` (Turkish) and `docs/QUICKSTART.md` (English).
+- Fictitious sample files to try the tool with: `examples/ilk_dilekce.txt` and `examples/ilk_dilekce.docx`
+  (`examples/make_word_sample.py` rebuilds the latter).
+- CLI: file conversions print the path they wrote; a missing file, an existing target or a missing optional package gives a
+  one-line message and exit code 1 instead of a traceback.
+- CLI: `from-text` accepts UTF-8 files with a byte order mark (Windows Notepad and PowerShell 5).
+
 ## 0.1.0 — 2026-12-22
 
 First release.

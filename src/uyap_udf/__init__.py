@@ -34,7 +34,7 @@ from .writer import (
     udf_yaz,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 # English aliases
 parse = parse_udf

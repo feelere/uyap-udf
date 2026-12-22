@@ -48,6 +48,20 @@ def main(argv=None) -> int:
     c.add_argument("udf", type=Path, nargs="+")
     c.add_argument("--strict", action="store_true")
     x = ap.parse_args(argv)
+    try:
+        kod = _calistir(x)
+    except ImportError as e:
+        print(f"HATA/ERROR: eksik paket / missing package: {e.name}. python -m pip install python-docx reportlab", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as e:
+        print(f"HATA/ERROR: {e}", file=sys.stderr)
+        return 1
+    if kod == 0 and x.komut in ("pdf", "docx", "from-docx", "from-text"):
+        print(f"yazıldı / written: {x.hedef}")
+    return kod
+
+
+def _calistir(x) -> int:
     if x.komut == "text":
         doc, err = parse_udf(x.udf)
         if err:
@@ -63,7 +77,7 @@ def main(argv=None) -> int:
     elif x.komut == "from-docx":
         return 0 if from_docx(x.kaynak, x.hedef) else 1
     elif x.komut == "from-text":
-        metin = x.kaynak.read_text(encoding="utf-8")
+        metin = x.kaynak.read_text(encoding="utf-8-sig")
         udf_yaz(isaretli_paragraflar(metin) if x.markup else metin, x.hedef, uzerine_yaz=x.force)
     elif x.komut == "apostrophes":
         print(udf_kesme_duzelt(x.kaynak, x.hedef))

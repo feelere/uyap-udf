@@ -145,3 +145,17 @@ def test_from_docx_page_size_is_numeric(tmp_path):
     with zipfile.ZipFile(tmp_path / "b.udf", "w") as z:
         z.writestr("content.xml", xml.replace(b'mediaSizeName="1"', b'mediaSizeName="A4"'))
     assert any("mediaSizeName" in h for h in U.validate(tmp_path / "b.udf").hatalar)
+
+
+def test_first_steps_guide_files_and_errors(tmp_path: Path, capsys):
+    """docs/ILK_ADIM.md'deki komutlar: örnek metin ve Word dosyası sıkı geçerli UDF verir; hatalar tek satırdır."""
+    from uyap_udf.cli import main
+    ornek = Path(__file__).resolve().parents[1] / "examples"
+    a, b = str(tmp_path / "ilk.udf"), str(tmp_path / "word.udf")
+    assert main(["from-text", "--markup", str(ornek / "ilk_dilekce.txt"), a]) == 0
+    assert main(["from-docx", str(ornek / "ilk_dilekce.docx"), b]) == 0
+    assert main(["check", "--strict", a, b]) == 0
+    capsys.readouterr()
+    assert main(["from-text", str(ornek / "ilk_dilekce.txt"), a]) == 1, "var olan hedefin üstüne yazılmaz"
+    assert main(["from-text", str(tmp_path / "yok.txt"), str(tmp_path / "c.udf")]) == 1
+    assert capsys.readouterr().err.count("HATA/ERROR") == 2

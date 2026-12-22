@@ -1,0 +1,18 @@
+[ORTA]**ÖRNEK 1. ASLİYE HUKUK MAHKEMESİ'NE**
+
+**__DOSYA NO__**	: 2099/0 Esas (kurgu)
+**__DAVACI__**	: Deneme Örnekoğlu (uydurma kişi)
+**__DAVALI__**	: Sahte Şirket A.Ş. (uydurma kurum)
+**__KONU__**	: Örnek dilekçedir.
+
+[ORTA]**AÇIKLAMALAR**
+
+[YASLA]Bu metin uydurmadır. Yalnız uyap-udf aracını denemek için yazılmıştır; hiçbir kişi, kurum ya da dava ile ilgisi yoktur.
+
+[YASLA]Satır başındaki işaretler hizalamayı, yıldızlar **kalın**, alt çizgiler __altı çizili__ yazıyı belirler.
+
+[ORTA]**SONUÇ VE İSTEM**
+
+[YASLA]Davanın kabulüne karar verilmesini saygılarımla arz ve talep ederim.
+
+[SAĞ]**Deneme Örnekoğlu**

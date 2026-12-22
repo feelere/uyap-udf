@@ -30,6 +30,8 @@ masaüstü programı olarak dağıtılır. `uyap-udf` biçimi saf Python ile oku
 
 ### Kurulum
 
+**İlk kez mi kullanıyorsunuz?** Kurulumdan ilk UDF'nize tek sayfa: [docs/ILK_ADIM.md](docs/ILK_ADIM.md).
+
 ```bash
 pip install "uyap-udf[all] @ git+https://github.com/feelere/uyap-udf"
 # ya da geliştirme için
@@ -56,7 +58,8 @@ print(udf_dogrula("dilekce.udf", siki=True).gecerli)
 to_pdf("dilekce.udf", "dilekce.pdf")
 ```
 
-Örnek dosya: `python examples/make_sample.py` → `examples/ornek_dilekce.udf` (tamamen uydurma metin).
+Örnek dosya: `python examples/make_sample.py` → `examples/ornek_dilekce.udf`. Denemek için `examples/ilk_dilekce.txt` ve
+`examples/ilk_dilekce.docx` de vardır. Bütün örnekler tamamen uydurma metindir.
 
 `python -m uyap_udf …` de aynı komutları çalıştırır. Kitaplık tür ipuçlarıyla gelir (`py.typed`).
 
@@ -118,6 +121,8 @@ pure Python — no Java, no UYAP editor required.
 - **Validate** structure in normal mode (what real UYAP files satisfy) or strict mode (what the editor is known to open).
 
 ### Install
+
+**New here?** One page from install to your first UDF: [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
 ```bash
 pip install "uyap-udf[all] @ git+https://github.com/feelere/uyap-udf"
