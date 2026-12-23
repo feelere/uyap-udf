@@ -187,3 +187,20 @@ def test_values_word_accepts_but_python_docx_rejects(tmp_path):
     p = doc.elements[0]
     assert (p.LeftIndent, p.RightIndent, p.SpaceBefore, p.SpaceAfter, p.LineSpacing) == (36, 36, 6, 10, 0.15), "okunamayan 'after' stilden gelir"
     assert doc.page_format.leftMargin == pytest.approx(56.7, abs=.1)
+
+
+@pytest.mark.parametrize("oran", ["30,70", "90,210", "600,1400"])
+def test_udf_to_docx_column_widths_are_ratios(tmp_path, oran):
+    """columnSpans punto değil orandır: ölçeği ne olursa olsun tablo yazı alanını 3:7 böler."""
+    import zipfile
+    h = '<cell><paragraph><content startOffset="0" length="2"/></paragraph></cell>'
+    xml = (f'<template format_id="1.8"><content><![CDATA[A\n]]></content><elements><table columnCount="2" columnSpans="{oran}">'
+           f'<row>{h}{h}</row></table></elements></template>')
+    with zipfile.ZipFile(tmp_path / "t.udf", "w") as z:
+        z.writestr("content.xml", xml)
+    assert U.to_docx(tmp_path / "t.udf", tmp_path / "t.docx")
+    d = docx.Document(str(tmp_path / "t.docx"))
+    s, t = d.sections[0], d.tables[0]
+    alan = s.page_width - s.left_margin - s.right_margin
+    for genislik in ([c.width for c in t.rows[0].cells], [c.width for c in t.columns]):
+        assert [g / alan for g in genislik] == pytest.approx([.3, .7], abs=.01)

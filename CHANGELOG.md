@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 — 2026-12-24
+
+- Fixed: UDF → DOCX read `columnSpans` as points although they are ratios, so tables came out narrower than the page or
+  ran off it. Column widths now share the text area in the same proportions as in the PDF output.
 
 - Fixed: `to_docx("a.udf", "b.docx")` with plain string paths raised `AttributeError`; only `Path` objects worked.
 - Fixed: a tiny UDF declaring a huge `columnCount` or span froze UDF → PDF. Counts are capped at 256.
@@ -8,6 +11,7 @@
   now give a one-line `ValueError`.
 - DOCX → UDF rejects files with a DOCTYPE (text after the entity was silently lost) and applies the unpacked-size cap.
 - The personal-data guard also looks for case numbers inside sample `.udf`/`.docx` files.
+- CI runs every command and Python example in the README and docs (`tools/doc_examples.py`).
 - CI installs the built wheel into a clean environment and runs the command line from it.
 
 ## 0.1.1 — 2026-12-22

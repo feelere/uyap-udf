@@ -65,6 +65,7 @@ Basic Multilingual Plane (emoji, some symbols) shifts every following offset. Th
 ### Tables, page breaks, header/footer
 
 - `<table columnCount columnSpans="w1,w2,…" border="borderCell|borderNone">` → `<row>` → `<cell>` → `<paragraph>`.
+  `columnSpans` values are ratios (`30,70` = `90,210`), not points; the editor spreads them over the text area.
 - `<page-break>` only breaks the page in the editor when it contains a `<content>` of length > 0
   (an empty `<page-break/>` is ignored); the model exposes this as `PageBreak.etkin`.
 - `<header>` / `<footer>` hold paragraphs like the body.

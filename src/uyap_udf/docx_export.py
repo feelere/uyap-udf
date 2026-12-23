@@ -121,16 +121,15 @@ def _process_table_to_docx(t: Table, content_buffer: str, document) -> None:
     docx_table = document.add_table(rows=len(t.rows), cols=col_count)
     docx_table.style = "Table Grid"
 
-    # Set column widths if specified
-    if t.columnSpans:
-        try:
-            sum(t.columnSpans)
-            for i, span in enumerate(t.columnSpans):
-                if i < col_count:
-                    for row in docx_table.rows:
-                        row.cells[i].width = Pt(span)
-        except Exception:
-            pass
+    # columnSpans orandır, punto değil: sayfanın yazı alanına dağıtılır (PDF çıktısıyla aynı kural).
+    oranlar = [w for w in t.columnSpans if w and w > 0]
+    if len(oranlar) == col_count:
+        s = document.sections[0]
+        alan = s.page_width - s.left_margin - s.right_margin
+        for sutun, oran in zip(docx_table.columns, oranlar, strict=True):
+            sutun.width = Emu(int(alan * oran / sum(oranlar)))      # <w:tblGrid>
+            for hucre in sutun.cells:
+                hucre.width = sutun.width
 
     for row_idx, row_model in enumerate(t.rows):
         if row_idx >= len(docx_table.rows):

@@ -25,7 +25,7 @@ masaüstü programı olarak dağıtılır. `uyap-udf` biçimi saf Python ile oku
 | DOCX → UDF (Word stilleri, listeler, dipnotlar, tablolar, resimler) | `from_docx` | `uyap-udf from-docx belge.docx belge.udf` |
 | Metin / paragraflar → editörde açılan UDF | `udf_yaz` | `uyap-udf from-text metin.txt belge.udf` |
 | İşaretli metin (`**kalın**`, `__altı çizili__`, `~~italik~~`, `[ORTA]`) → UDF | `isaretli_paragraflar` | `uyap-udf from-text --markup metin.txt belge.udf` |
-| Var olan UDF'de düz kesmeyi (') tipografik kesmeye (’) çevirme | `udf_kesme_duzelt` | `uyap-udf apostrophes eski.udf yeni.udf` |
+| Var olan UDF'de düz kesmeyi (') tipografik kesmeye (’) çevirme (değişecek yer yoksa dosya yazılmaz) | `udf_kesme_duzelt` | `uyap-udf apostrophes eski.udf yeni.udf` |
 | Yapı doğrulama (olağan / sıkı, birden çok dosya) | `udf_dogrula` | `uyap-udf check *.udf --strict` |
 
 ### Kurulum
@@ -142,7 +142,7 @@ uyap-udf docx  petition.udf petition.docx
 uyap-udf from-docx draft.docx draft.udf
 uyap-udf from-text draft.txt  draft.udf
 uyap-udf from-text --markup draft.txt draft.udf   # **bold** __underline__ ~~italic~~ [ORTA]
-uyap-udf apostrophes old.udf new.udf      # ANKARA'NIN -> ANKARA’NIN (refuses e-signed files)
+uyap-udf apostrophes old.udf new.udf      # ANKARA'NIN -> ANKARA’NIN (refuses e-signed files; writes nothing if there is nothing to change)
 uyap-udf check *.udf --strict             # exit code 1 if any file is invalid
 python -m uyap_udf text petition.udf
 ```
@@ -153,8 +153,8 @@ import uyap_udf as U
 doc, err = U.parse("petition.udf")
 print(U.to_plain_text(doc))
 U.to_pdf("petition.udf", "petition.pdf")
-U.write("BAŞLIK\n\n\tGövde metni", "new.udf")       # validated on write
-print(U.validate("new.udf", siki=True).gecerli)       # strict structural check
+U.write("BAŞLIK\n\n\tGövde metni", "letter.udf")    # validated on write
+print(U.validate("letter.udf", siki=True).gecerli)    # strict structural check
 ```
 
 The public API keeps its original Turkish names (`udf_yaz`, `udf_dogrula`, `Paragraf`, `Parca`, …) with English

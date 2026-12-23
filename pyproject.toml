@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "uyap-udf"
-version = "0.1.1"
+version = "0.1.2"
 description = "Read, write, validate and convert UYAP UDF documents (Turkish judiciary document format) — UDF ↔ PDF/DOCX/Markdown/text"
 readme = "README.md"
 license = "MIT"
