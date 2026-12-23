@@ -87,4 +87,7 @@ as warnings. Neither mode guarantees that the editor will open a file.
 
 - `content.xml` is read with a size cap (`UYAP_UDF_MAX_XML_BYTES`, default 256 MiB) to stop ZIP bombs.
 - XML with `<!DOCTYPE` or `<!ENTITY` is rejected (UDF never uses them): no XXE, no entity expansion.
+- The same cap (over all XML parts) and the same DOCTYPE rule apply to DOCX files given to `from_docx`.
+- Table column counts and spans are capped at 256, and `nan`/`inf` measurements fall back to the default.
+- `to_pdf` raises `ValueError` when the measurements in the file cannot fit a page.
 - `parse_udf` never raises; it returns `(None, "error message")`.

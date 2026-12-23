@@ -6,6 +6,7 @@ in each element, plus page properties, styles, header/footer, tables, images.
 from __future__ import annotations
 
 import io
+import math
 import re
 import zipfile
 from pathlib import Path
@@ -56,7 +57,7 @@ def _tabset_coz(deger: str | None) -> list:
         if not alanlar or not alanlar[0]:
             continue
         try:
-            sonuc.append((float(alanlar[0]), int(alanlar[1]) if len(alanlar) > 1 and alanlar[1] else 0))
+            sonuc.append((_parse_float(alanlar[0]), int(alanlar[1]) if len(alanlar) > 1 and alanlar[1] else 0))
         except ValueError:
             continue
     return sorted(sonuc)
@@ -89,9 +90,19 @@ def _parse_float(val: str | None, default: float = 0.0) -> float:
     if val is None:
         return default
     try:
-        return float(val)
+        sayi = float(val)
     except (ValueError, TypeError):
         return default
+    return sayi if math.isfinite(sayi) else default      # "nan"/"inf" ölçü değildir; çizicileri çökertir
+
+
+# Birkaç baytlık dosya columnCount="100000000" yazıp çiziciyi kilitleyebilir; gerçek tablolar bunun çok altındadır.
+EN_COK_SUTUN = 256
+
+
+def _parse_adet(val: str | None, ust: int) -> int:
+    """Sütun/satır sayısı ve birleşme: 1 ile ust arasına sıkıştırılır (sayı değilse ValueError, eskisi gibi)."""
+    return min(max(int(val if val is not None else 1), 1), max(ust, 1))
 
 
 def _parse_bool(val: str | None) -> bool:
@@ -241,19 +252,20 @@ def _parse_table(elem: ET.Element, content_buffer: str) -> Table:
         column_spans = [_parse_float(s) for s in col_spans_str.split(",")]
 
     table = Table(
-        columnCount=int(elem.get("columnCount", "1")),
+        columnCount=_parse_adet(elem.get("columnCount"), EN_COK_SUTUN),
         columnSpans=column_spans,
         border=elem.get("border", "borderCell"),
         tableName=elem.get("tableName", ""),
     )
 
-    for row_elem in elem.findall("row"):
+    satirlar = elem.findall("row")
+    for row_elem in satirlar:
         row = Row(height=_parse_float(row_elem.get("height")),
                   columnSpans=[_parse_float(s) for s in (row_elem.get("columnSpans") or "").split(",") if s.strip()])
         for cell_elem in row_elem.findall("cell"):
             cell = Cell(
-                colspan=int(cell_elem.get("colspan", "1")),
-                rowspan=int(cell_elem.get("rowspan", "1")),
+                colspan=_parse_adet(cell_elem.get("colspan"), EN_COK_SUTUN),
+                rowspan=_parse_adet(cell_elem.get("rowspan"), len(satirlar)),
                 bgColor=_parse_color(cell_elem.get("bgColor")),
                 vAlign=cell_elem.get("vAlign", "top"),
                 border=cell_elem.get("border"),

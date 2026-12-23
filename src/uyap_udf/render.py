@@ -31,8 +31,10 @@ from reportlab.platypus import Image as RLImage
 from reportlab.platypus import PageBreak as RLPageBreak
 from reportlab.platypus import Paragraph as RLParagraph
 from reportlab.platypus import Table as RLTable
+from reportlab.platypus.doctemplate import LayoutError
 
 from .models import ImageElement, PageBreak, Paragraph, Table, UDFDocument
+from .parser import EN_COK_SUTUN
 
 LEADING_ORANI = 1.19          # Times New Roman satır yüksekliği / punto (editörde ölçüldü)
 ALT_BILGI_YER = 84.0          # UYAP alt bilgisi (çizgi, doğrulama metni, QR, n/N) için sayfa altından ayrılan yer
@@ -371,15 +373,16 @@ class Cizici:
     def tablo(self, t: Table) -> RLTable | None:
         if not t.rows:
             return None
-        n = max(t.columnCount or 1, max((sum(c.colspan for c in r.cells) for r in t.rows), default=1))
+        n = max(t.columnCount or 1, max((max(min(sum(c.colspan for c in r.cells), EN_COK_SUTUN), len(r.cells)) for r in t.rows), default=1))
         gen = [w for w in (t.columnSpans or []) if w and w > 0]
         if len(gen) == n:
             toplam = sum(gen)      # columnSpans yüzde (toplam ~100) olarak gelir; orantılı dağıt
             sutun = [w * self.genislik / toplam for w in gen]
         else:
             sutun = [self.genislik / n] * n
+        dolgu = min(3.0, min(sutun) / 4)      # çok dar sütunda iç boşluk sütundan geniş olmasın (ReportLab durur)
         veri: list[list] = []
-        komut = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+        komut = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), dolgu), ("RIGHTPADDING", (0, 0), (-1, -1), dolgu),
                  ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
         if t.border in ("borderCell", "border"):
             komut.append(("GRID", (0, 0), (-1, -1), 0.5, colors.black))
@@ -395,7 +398,7 @@ class Cizici:
                     ci += 1
                 if ci >= n:
                     break
-                gen_h = sum(sutun[ci:ci + cell.colspan]) - 6
+                gen_h = sum(sutun[ci:ci + cell.colspan]) - 2 * dolgu
                 ic: list = []
                 for p in cell.paragraphs:
                     ic.extend(self.paragraf_akisi(p, gen_h))
@@ -557,4 +560,8 @@ def _gorunur(isaret: str) -> bool:
 
 def udf_pdf_olustur(doc: UDFDocument, hedef: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="udfpdf_") as g:
-        Cizici(doc, Path(g)).olustur(Path(hedef))
+        try:
+            Cizici(doc, Path(g)).olustur(Path(hedef))
+        except LayoutError as e:         # ör. kenar boşlukları sayfadan büyük: yığın dökümü yerine tek satır neden
+            raise ValueError("belgedeki ölçüler sayfaya sığmıyor / measurements do not fit the page: "
+                             + str(e).splitlines()[0][:200]) from e

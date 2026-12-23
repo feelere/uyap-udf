@@ -22,7 +22,7 @@ def test_scanner_catches_planted_samples(tmp_path: Path):
                    r"D:\Dosyalar\x", "ghp_" + "a" * 30, "12345678901 (geçersiz sağlama: atlanır)",  # pii-ok
                    "kisi@example.com izinli", f"{tc} pii-ok"]), encoding="utf-8")  # pii-ok
     with zipfile.ZipFile(tmp_path / "b.udf", "w") as z:
-        z.writestr("content.xml", f"<x>{tc}</x>")
+        z.writestr("content.xml", f"<x>{tc} 2019/123 E. 2099/1 E.</x>")  # uydurma numaralar  # pii-ok
     turler = sorted(b.rsplit(": ", 1)[1] for b in pii_scan.tara([tmp_path]))
-    assert turler == sorted(["tc_kimlik", "iban", "eposta", "telefon", "surucu_yolu", "jeton", "tc_kimlik"])
+    assert turler == sorted(["tc_kimlik", "iban", "eposta", "telefon", "surucu_yolu", "jeton", "tc_kimlik", "dosya_no"])
     assert pii_scan.main([str(tmp_path)]) == 1

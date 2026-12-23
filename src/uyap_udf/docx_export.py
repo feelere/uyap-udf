@@ -202,6 +202,7 @@ def udf_to_docx(udf_path: Path, docx_path: Path) -> bool:
 
     Returns True on success.
     """
+    udf_path, docx_path = Path(udf_path), Path(docx_path)
     doc_model, err = parse_udf(udf_path)
     if err or doc_model is None:
         logger.error(f"UDF parse hatasi ({udf_path.name}): {err}")

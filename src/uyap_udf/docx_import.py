@@ -29,6 +29,7 @@ from docx.text.run import Run
 
 from ._docx_bicim import Bicimler, _par_ozellikleri
 from ._log import logger
+from ._safety import docx_denetle
 from .basilir import basilir, tam_punto
 
 BOS_PARAGRAF = '<paragraph Alignment="0">{}</paragraph>'
@@ -248,6 +249,7 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
     """
     docx_path, udf_path = Path(docx_path), Path(udf_path)
     try:
+        docx_denetle(docx_path)
         document = Document(str(docx_path))
         _onar(document)
     except Exception as e:

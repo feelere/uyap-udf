@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: `to_docx("a.udf", "b.docx")` with plain string paths raised `AttributeError`; only `Path` objects worked.
+- Fixed: a tiny UDF declaring a huge `columnCount` or span froze UDF → PDF. Counts are capped at 256.
+- Fixed: `nan`/`inf` measurements and very narrow table columns aborted UDF → PDF; measurements that cannot fit the page
+  now give a one-line `ValueError`.
+- DOCX → UDF rejects files with a DOCTYPE (text after the entity was silently lost) and applies the unpacked-size cap.
+- The personal-data guard also looks for case numbers inside sample `.udf`/`.docx` files.
+- CI installs the built wheel into a clean environment and runs the command line from it.
+
 ## 0.1.1 — 2026-12-22
 
 - One-page getting-started guides: `docs/ILK_ADIM.md` (Turkish) and `docs/QUICKSTART.md` (English).

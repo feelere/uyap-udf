@@ -32,6 +32,20 @@ def dtd_reddet(xml: bytes) -> bytes:
     return xml
 
 
+def docx_denetle(yol) -> None:
+    """DOCX'i açmadan önce aynı sınırlar: XML parçalarının açılmış toplamı ve DOCTYPE/ENTITY. Word ikisini de yazmaz;
+    lxml varlığı çözmez ama metni varlığın olduğu yerde sessizce keser, bu yüzden belge baştan reddedilir."""
+    sinir = toplam = xml_siniri()
+    with zipfile.ZipFile(yol) as zf:
+        for bilgi in zf.infolist():
+            if not bilgi.filename.lower().endswith((".xml", ".rels")):
+                continue
+            toplam -= bilgi.file_size
+            if toplam < 0:
+                raise UnsafeInputError(f"DOCX açılmış boyutu sınırı aşıyor ({sinir} bayt; UYAP_UDF_MAX_XML_BYTES)")
+            dtd_reddet(zf.read(bilgi))
+
+
 def content_oku(zf: zipfile.ZipFile, ad: str = "content.xml") -> bytes:
     """content.xml'i boyut sınırıyla ve DTD denetimiyle okur."""
     sinir = xml_siniri()

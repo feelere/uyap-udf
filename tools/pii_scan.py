@@ -21,6 +21,8 @@ DESENLER = {
     "eposta": re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z][\w.]*"),
     "telefon": re.compile(r"(?<![\d.])(?:\+90\s?|0)5\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)"),
     "surucu_yolu": re.compile(r"(?<![\w])[A-BD-Z]:[\\/]|[Cc]:[\\/]Users[\\/]"),
+    # Yalnız .udf/.docx içinde aranır: gerçek belgenin en belirgin izi. Uydurma örnekte "2099/..." ya da "…/…" kullanın.
+    "dosya_no": re.compile(r"(?<![\d/.])(?:19|20)\d{2}\s?/\s?\d{1,6}\s?(?:E|K|Esas|Karar|D\.\s?İş|Soruşturma|Sor)\b"),
     "jeton": re.compile(r"ghp_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}"  # pii-ok
                         r"|AIza[0-9A-Za-z_-]{30,}|xox[bp]-[\w-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY"),
 }
@@ -60,6 +62,8 @@ def tara(yollar: list[Path]) -> list[str]:
                 for tur, d in DESENLER.items():
                     for m in d.finditer(satir):
                         if tur == "tc_kimlik" and not tc_gecerli(m.group(0)):
+                            continue
+                        if tur == "dosya_no" and ("!" not in ad or m.group(0).startswith("2099")):
                             continue
                         if tur == "eposta" and IZINLI_EPOSTA.search(m.group(0)):
                             continue

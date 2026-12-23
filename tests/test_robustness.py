@@ -98,3 +98,51 @@ def test_random_turkish_roundtrip(tmp_path: Path, tohum):
     doc, err = U.parse_udf(hedef)
     assert err is None
     assert U.udf_content_to_plain_text(doc) == "\n".join(p.metin for p in ps)
+
+
+def _yaz(tmp_path: Path, xml: str) -> str:
+    p = tmp_path / "a.udf"
+    p.write_bytes(_udf(xml))
+    return str(p)
+
+
+@pytest.mark.parametrize("eski, yeni", [
+    ('<content startOffset="0" length="2"/>', '<content startOffset="0" length="2" size="nan"/>'),
+    ("<paragraph>", '<paragraph LeftIndent="inf" SpaceAbove="nan" TabSet="nan:0:0">'),
+    ("<pageFormat/>", '<pageFormat leftMargin="nan" topMargin="inf"/>'),
+])
+def test_non_finite_measurements_fall_back_to_defaults(tmp_path: Path, eski, yeni):
+    yol = _yaz(tmp_path, ISKELET.format(dtd="", metin="ab", n=2).replace(eski, yeni))
+    U.to_pdf(yol, str(tmp_path / "a.pdf"))
+    assert U.to_docx(yol, str(tmp_path / "a.docx"))              # düz metin yol da kabul edilir / plain string paths
+
+
+def test_huge_table_counts_do_not_hang(tmp_path: Path):
+    xml = ISKELET.format(dtd="", metin="ab", n=2)
+    p = xml[xml.index("<paragraph>"):xml.index("</elements>")]
+    yol = _yaz(tmp_path, xml.replace(p, '<table columnCount="100000000"><row><cell colspan="99999999" rowspan="99999999">'
+                                        f"{p}</cell></row></table>"))
+    t = U.parse_udf(yol)[0].elements[0]
+    assert (t.columnCount, t.rows[0].cells[0].colspan, t.rows[0].cells[0].rowspan) == (256, 256, 1)
+    U.to_pdf(yol, tmp_path / "a.pdf")
+
+
+def test_impossible_margins_give_a_clear_error(tmp_path: Path):
+    xml = ISKELET.format(dtd="", metin="ab", n=2).replace("<pageFormat/>", '<pageFormat leftMargin="99999"/>')
+    with pytest.raises(ValueError, match="do not fit the page"):
+        U.to_pdf(_yaz(tmp_path, xml), tmp_path / "a.pdf")
+
+
+def test_docx_with_doctype_or_oversized_parts_is_rejected(tmp_path: Path, monkeypatch):
+    from docx import Document
+    d = Document()
+    d.add_paragraph("metin")
+    d.save(str(tmp_path / "iyi.docx"))
+    assert U.from_docx(tmp_path / "iyi.docx", tmp_path / "iyi.udf")
+    with zipfile.ZipFile(tmp_path / "iyi.docx") as a, zipfile.ZipFile(tmp_path / "dtd.docx", "w") as b:
+        for n in a.namelist():
+            v = a.read(n)
+            b.writestr(n, v.replace(b"<w:document", b'<!DOCTYPE t [<!ENTITY x "y">]><w:document', 1) if n == "word/document.xml" else v)
+    assert not U.from_docx(tmp_path / "dtd.docx", tmp_path / "dtd.udf")
+    monkeypatch.setenv("UYAP_UDF_MAX_XML_BYTES", "1000")
+    assert not U.from_docx(tmp_path / "iyi.docx", tmp_path / "buyuk.udf")

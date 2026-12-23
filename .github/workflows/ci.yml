@@ -62,3 +62,11 @@ jobs:
           python-version: "3.13"
       - run: python -m pip install build twine
       - run: python -m build && python -m twine check dist/*
+      - name: Built wheel works in a clean environment
+        run: |
+          python -m venv temiz
+          temiz/bin/pip install "$(ls dist/*.whl)[all]"
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE/temiz/bin/uyap-udf" from-text "$GITHUB_WORKSPACE/examples/ilk_dilekce.txt" a.udf
+          "$GITHUB_WORKSPACE/temiz/bin/uyap-udf" check --strict a.udf
+          "$GITHUB_WORKSPACE/temiz/bin/uyap-udf" pdf a.udf a.pdf
