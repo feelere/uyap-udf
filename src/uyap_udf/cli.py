@@ -6,7 +6,8 @@
   uyap-udf docx   belge.udf belge.docx    DOCX
   uyap-udf from-docx belge.docx belge.udf DOCX → UDF
   uyap-udf from-text metin.txt belge.udf  düz metin → UDF (--markup: **kalın** __altı çizili__ ~~italik~~ [ORTA])
-  uyap-udf apostrophes kaynak.udf hedef.udf  ek ayıran ' → ’ (yeni dosyaya; e-imzalı dosya reddedilir)
+  uyap-udf apostrophes kaynak.udf hedef.udf  ek ayıran ' → ’ (yeni dosyaya; e-imzalı dosya reddedilir;
+                                          değişecek yer yoksa dosya yazılmaz / no file if nothing to change)
   uyap-udf check  a.udf [b.udf ...] [--strict]  yapı doğrulama / validation (exit 1 on error)
 """
 import argparse
@@ -80,7 +81,9 @@ def _calistir(x) -> int:
         metin = x.kaynak.read_text(encoding="utf-8-sig")
         udf_yaz(isaretli_paragraflar(metin) if x.markup else metin, x.hedef, uzerine_yaz=x.force)
     elif x.komut == "apostrophes":
-        print(udf_kesme_duzelt(x.kaynak, x.hedef))
+        n = udf_kesme_duzelt(x.kaynak, x.hedef)
+        print(f"{n} yer değişti / replaced; yazıldı / written: {x.hedef}" if n else
+              "0: değişecek yer yok, dosya yazılmadı / nothing to change, no file written")
     elif x.komut == "check":
         kod = 0
         for yol in x.udf:

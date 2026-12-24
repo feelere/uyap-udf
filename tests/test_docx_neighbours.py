@@ -204,3 +204,42 @@ def test_udf_to_docx_column_widths_are_ratios(tmp_path, oran):
     alan = s.page_width - s.left_margin - s.right_margin
     for genislik in ([c.width for c in t.rows[0].cells], [c.width for c in t.columns]):
         assert [g / alan for g in genislik] == pytest.approx([.3, .7], abs=.01)
+
+
+def _tablo_docx(tmp_path, tablo):
+    import zipfile
+    h = '<paragraph><content startOffset="0" length="2"/></paragraph></cell>'
+    xml = ('<template format_id="1.8"><content><![CDATA[A\n]]></content><elements>' + tablo.replace("</cell>", h) + "</elements></template>")
+    with zipfile.ZipFile(tmp_path / "t.udf", "w") as z:
+        z.writestr("content.xml", xml)
+    assert U.to_docx(tmp_path / "t.udf", tmp_path / "t.docx")
+    d = docx.Document(str(tmp_path / "t.docx"))
+    s = d.sections[0]
+    return d.tables[0], s.page_width - s.left_margin - s.right_margin
+
+
+def test_udf_to_docx_rows_with_their_own_spans_fill_the_table(tmp_path):
+    """Satıra özgü columnSpans birleşik hücredir; oranı olmayan eksik satırı editör eşit böler. Satır sonunda boş hücre kalmaz."""
+    t, alan = _tablo_docx(tmp_path, '<table columnCount="3" columnSpans="50,150,100"><row columnSpans="300"><cell></cell></row>'
+                          '<row><cell></cell><cell></cell><cell></cell></row><row columnSpans="200,100"><cell></cell><cell></cell></row>'
+                          '<row><cell></cell><cell></cell></row></table>')
+    for satir, beklenen in zip(t.rows, ([1], [1 / 6, .5, 1 / 3], [2 / 3, 1 / 3], [.5, .5]), strict=True):
+        assert [tc.width / alan for tc in satir._tr.tc_lst] == pytest.approx(beklenen, abs=.01)
+        assert sum(tc.grid_span for tc in satir._tr.tc_lst) == len(t.columns)
+        assert all(c.text == "A" for c in satir.cells)
+
+
+def test_udf_to_docx_colspan_and_rowspan(tmp_path):
+    t, _ = _tablo_docx(tmp_path, '<table columnCount="3"><row><cell rowspan="2"></cell><cell colspan="2"></cell></row>'
+                       '<row><cell></cell><cell></cell></row><row><cell></cell></row></table>')
+    assert [[(tc.grid_span, tc.vMerge) for tc in r._tr.tc_lst] for r in t.rows] == [
+        [(1, "restart"), (2, None)], [(1, "continue"), (1, None), (1, None)], [(3, None)]]
+
+
+def test_cli_apostrophes_says_when_no_file_is_written(tmp_path, capsys):
+    from uyap_udf.cli import main
+    U.udf_yaz("ANKARA'NIN", tmp_path / "a.udf", kesme=False)
+    assert main(["apostrophes", str(tmp_path / "a.udf"), str(tmp_path / "b.udf")]) == 0
+    assert capsys.readouterr().out.startswith("1 ") and (tmp_path / "b.udf").is_file()
+    assert main(["apostrophes", str(tmp_path / "b.udf"), str(tmp_path / "c.udf")]) == 0
+    assert "no file written" in capsys.readouterr().out and not (tmp_path / "c.udf").exists()

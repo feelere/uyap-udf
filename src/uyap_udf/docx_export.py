@@ -3,7 +3,7 @@
 Converts a .udf file to .docx preserving:
 - Paragraph structure, alignment, indentation, line spacing
 - Font family, size, bold, italic, underline, color
-- Tables with cells
+- Tables with cells, including merged ones
 - Images as embedded pictures
 - Header and footer
 - Page layout (margins, orientation)
@@ -22,9 +22,11 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH as WDAlign
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Emu, Pt, RGBColor
+from docx.table import _Cell as DocxCell
 
 from ._log import logger
 from .models import (
+    Cell,
     HeaderFooter,
     PageBreak,
     Paragraph,
@@ -108,40 +110,118 @@ def _paragrafi_doldur(p: Paragraph, content_buffer: str, docx_para) -> None:
             docx_para.add_run("[GÖRSEL]").font.color.rgb = RGBColor(255, 0, 0)
 
 
+def _oranla(oranlar: list) -> list:
+    """Genişlik oranları → [0..1] sütun sınırları."""
+    en_az = sum(oranlar) * 1e-6
+    oranlar = [max(w, en_az) for w in oranlar]
+    toplam, sinir = sum(oranlar), [0.0]
+    for w in oranlar:
+        sinir.append(sinir[-1] + w / toplam)
+    return sinir
+
+
+def _tablo_yerlesimi(t: Table) -> list:
+    """Her satır için [(başlangıç, bitiş, hücre | None)], sınırlar yazı alanının oranı; None = yukarıdan birleşen hücrenin devamı.
+
+    UYAP editörüyle aynı kural: satır kendi columnSpans'ını taşıyorsa o kullanılır; oranı yoksa ve hücresi eksikse alan eldeki
+    hücrelere eşit bölünür. colspan/rowspan varsa hücreler tablo sütunlarına oturur, satırdaki son hücre sağ kenara uzar."""
+    birlesik = any(c.colspan > 1 or c.rowspan > 1 for r in t.rows for c in r.cells)
+    ortak = [w for w in t.columnSpans if w and w > 0]
+    if not birlesik:
+        satirlar = []
+        for r in t.rows:
+            n = len(r.cells)
+            kendi = [w for w in r.columnSpans if w and w > 0]
+            s = _oranla(kendi if n and len(kendi) == n else ortak if n and len(ortak) == n else [1.0] * max(n, 1))
+            satirlar.append([(s[k], s[k + 1], c) for k, c in enumerate(r.cells or [Cell()])])
+        return satirlar
+
+    dolu: dict = {}                 # sütun aralığı → (bitiş, kalan satır): yukarıdan inen birleşik hücreler
+    ham = []
+    for r in t.rows:
+        satir = [(b, son, None) for b, (son, _) in dolu.items()]
+        yeni, ci = {}, 0
+        for c in r.cells:
+            while True:             # hücre, yukarıdan inen hiçbir hücreyle çakışmayan ilk yere oturur
+                carpan = [son for b, son, _ in satir if b <= ci < son]
+                if not carpan:
+                    break
+                ci = max(carpan)
+            sag = min([b for b, _, _ in satir if b > ci], default=ci + c.colspan)
+            son = min(ci + c.colspan, sag)
+            satir.append((ci, son, c))
+            if c.rowspan > 1:
+                yeni[ci] = (son, c.rowspan)
+            ci = son
+        ham.append(sorted(satir, key=lambda x: x[0]))
+        dolu = {b: (son, k - 1) for b, (son, k) in {**dolu, **yeni}.items() if k > 1}
+    n = max([t.columnCount or 1, *(x[1] for s in ham for x in s)])
+    sinir = _oranla(ortak if len(ortak) == n else [1.0] * n)
+    satirlar = []
+    for s in ham:
+        tam, ci = [], 0
+        for b, son, c in s:
+            if b > ci:
+                tam.append((ci, b, Cell()))
+            tam.append((b, son, c))
+            ci = son
+        if ci < n:
+            if tam and tam[-1][2] is not None and tam[-1][2].rowspan == 1:
+                tam[-1] = (tam[-1][0], n, tam[-1][2])
+            else:
+                tam.append((ci, n, Cell()))
+        satirlar.append([(sinir[b], sinir[son], c) for b, son, c in tam])
+    return satirlar
+
+
+def _izgara(satirlar: list) -> tuple:
+    """Bütün satırların sınırlarından Word sütun ızgarası: (sınırlar, sınır → ızgara sırası). Milimetreden küçük yuvarlama
+    farkı yeni sütun açmaz; hiçbir hücre sıfır genişliğe inmez. Word en çok 63 sütun açar, aşılırsa yakın sınırlar birleşir."""
+    en_dar = min(son - b for s in satirlar for b, son, _ in s)
+    noktalar = sorted({x for s in satirlar for b, son, _ in s for x in (b, son)})
+    pay = min(0.002, en_dar * 0.9)
+    while True:
+        izgara, sira = [], {}
+        for x in noktalar:
+            if not izgara or x - izgara[-1] > pay:
+                izgara.append(x)
+            sira[x] = len(izgara) - 1
+        if len(izgara) <= 64 or pay >= en_dar * 0.9:
+            return izgara, sira
+        pay = min(pay * 1.5, en_dar * 0.9)
+
+
 def _process_table_to_docx(t: Table, content_buffer: str, document) -> None:
-    """Convert a UDF table model to a docx table."""
+    """Convert a UDF table model to a docx table (merged cells become gridSpan / vMerge)."""
     if not t.rows:
         return
-
-    col_count = t.columnCount or 1
-    # Ensure consistent column count
-    max_cols = max((len(r.cells) for r in t.rows), default=col_count)
-    col_count = max(col_count, max_cols)
-
-    docx_table = document.add_table(rows=len(t.rows), cols=col_count)
+    satirlar = _tablo_yerlesimi(t)
+    izgara, sira = _izgara(satirlar)
+    docx_table = document.add_table(rows=len(satirlar), cols=len(izgara) - 1)
     docx_table.style = "Table Grid"
 
     # columnSpans orandır, punto değil: sayfanın yazı alanına dağıtılır (PDF çıktısıyla aynı kural).
-    oranlar = [w for w in t.columnSpans if w and w > 0]
-    if len(oranlar) == col_count:
-        s = document.sections[0]
-        alan = s.page_width - s.left_margin - s.right_margin
-        for sutun, oran in zip(docx_table.columns, oranlar, strict=True):
-            sutun.width = Emu(int(alan * oran / sum(oranlar)))      # <w:tblGrid>
-            for hucre in sutun.cells:
-                hucre.width = sutun.width
-
-    for row_idx, row_model in enumerate(t.rows):
-        if row_idx >= len(docx_table.rows):
-            break
-        docx_row = docx_table.rows[row_idx]
+    s = document.sections[0]
+    alan = s.page_width - s.left_margin - s.right_margin
+    for k, sutun in enumerate(docx_table._tbl.tblGrid.gridCol_lst):
+        sutun.w = Emu(int(alan * (izgara[k + 1] - izgara[k])))
+    for docx_row, row_model, satir in zip(docx_table.rows, t.rows, satirlar, strict=True):
         if row_model.height:
             docx_row.height = Pt(row_model.height)
-
-        for col_idx, cell_model in enumerate(row_model.cells):
-            if col_idx >= col_count:
-                break
-            docx_cell = docx_row.cells[col_idx]
+        tcler = docx_row._tr.tc_lst
+        for tc in tcler[len(satir):]:
+            docx_row._tr.remove(tc)
+        for tc, (bas, son, cell_model) in zip(tcler, satir, strict=False):
+            i, j = sira[bas], sira[son]
+            tc.width = Emu(int(alan * (izgara[j] - izgara[i])))
+            if j - i > 1:
+                tc.grid_span = j - i
+            if cell_model is None:
+                tc.vMerge = "continue"
+                continue
+            if cell_model.rowspan > 1:
+                tc.vMerge = "restart"
+            docx_cell = DocxCell(tc, docx_table)
             _set_cell_shading(docx_cell, cell_model.bgColor)
 
             # Clear default paragraph

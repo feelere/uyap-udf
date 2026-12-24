@@ -77,6 +77,12 @@ def komut_dene(satir: str, alan: Path) -> str | None:
         hata = _kos(["-m", "uyap_udf", *acik], alan)
         if not hata and p[1] in TEK_GIRDI and not (alan / adlar[1]).is_file():
             hata = "hedef dosya oluşmadı / target was not written"
+        if not hata and p[1] == "apostrophes":         # belgedeki söz: değişecek yer yoksa dosya yazılmaz
+            ikinci = alan / "degisecek-yer-yok.udf"
+            ikinci.unlink(missing_ok=True)
+            hata = _kos(["-m", "uyap_udf", "apostrophes", adlar[1], ikinci.name], alan)
+            if not hata and ikinci.exists():
+                hata = "değişecek yer yokken dosya yazıldı / wrote a file with nothing to change"
         return hata
     if p[0] == "pip":
         tanimli = re.findall(r"^(\w+) = \[\"", (KOK / "pyproject.toml").read_text(encoding="utf-8")

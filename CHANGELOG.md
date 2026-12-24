@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: UDF → DOCX ignored merged table cells, so shorter rows ended with empty boxes. A row's own `columnSpans`,
+  `colspan` and `rowspan` now become real Word merges, and every row fills the table width.
+- `uyap-udf apostrophes` says in words when there was nothing to change and no file was written.
+
 ## 0.1.2 — 2026-12-24
 
 - Fixed: UDF → DOCX read `columnSpans` as points although they are ratios, so tables came out narrower than the page or
