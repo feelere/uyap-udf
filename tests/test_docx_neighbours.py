@@ -72,7 +72,7 @@ def test_footnotes_are_moved_to_the_end(tmp_path):
     p._p.append(_xml('<w:r><w:footnoteReference w:id="2"/></w:r>'))
     p._p.append(_xml('<w:r><w:footnoteReference w:id="99"/></w:r>'))       # karşılığı olmayan başvuru yazılmaz
     d.add_paragraph("son")
-    assert _cevir(d, tmp_path)[1] == "Cümle[1]\nson\n[1] Not metni"
+    assert _cevir(d, tmp_path)[1] == "Cümle¹\nson\n" + "_" * 30 + "\n¹ Not metni"
 
 
 def _liste(d, numid, duzey, metin):
@@ -96,7 +96,7 @@ def test_list_numbers_are_written(tmp_path):
         _liste(d, numid, duzey, m)
     d.add_paragraph("stilden", style="List Number")
     doc, metin = _cevir(d, tmp_path)
-    assert metin.split("\n") == ["1. a", "1.a) b", "1.b) c", "IV- ç", "2. d", "2.a) e", "• f", "7. g", "numarasız", "1. stilden"]
+    assert metin.split("\n") == ["1.\ta", "1.a)\tb", "1.b)\tc", "IV-\tç", "2.\td", "2.a)\te", "•\tf", "7.\tg", "numarasız", "1.\tstilden"]
     assert (doc.elements[0].LeftIndent, doc.elements[0].FirstLineIndent) == (36, -18), "numara 18 pt'de, metin 36 pt'de"
 
 

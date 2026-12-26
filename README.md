@@ -38,7 +38,7 @@ pip install "uyap-udf[all] @ git+https://github.com/feelere/uyap-udf"
 git clone https://github.com/feelere/uyap-udf && cd uyap-udf && pip install -e ".[dev]"
 ```
 
-Python 3.10+. Ek bağımlılıklar isteğe bağlıdır: `[pdf]` → reportlab, `[docx]` → python-docx, `[all]` → ikisi.
+Python 3.10+. Ek bağımlılıklar isteğe bağlıdır: `[pdf]` → reportlab, `[docx]` → python-docx ve Pillow, `[all]` → hepsi.
 Linux'ta PDF'te Türkçe harflerin doğru çıkması için TrueType yazı tipi gerekir:
 `sudo apt install fonts-liberation` (Times New Roman/Arial ile aynı ölçüde). Başka bir dizin için
 `UYAP_UDF_FONT_DIR` ortam değişkeni kullanılabilir.
@@ -89,6 +89,8 @@ Ayrıntılı not: [docs/FORMAT.md](docs/FORMAT.md).
 
 - Bu proje UYAP'la ya da Adalet Bakanlığı'yla ilişkili değildir; biçim gözlemle çıkarılmıştır.
 - PDF çıktısı editör görünümüne yakındır ama piksel eşliği iddia etmez. E-imza paneli ve editör filigranı çizilmez.
+- UYAP editörü gri tonlu ve az renkli resmi soluk basar. DOCX → UDF bu resimleri doğru basılan kipe çevirir; hazır bir UDF için
+  `uyap_udf.resim.basilir_kopya` yalnız PDF basmaya yarayan düzeltilmiş bir kopya üretir.
 - E-imza (`sign.sgn`) doğrulanmaz ve üretilmez; imzalama UYAP/e-imza araçlarıyla yapılır.
 - Sıkı doğrulama "editörde açılır" garantisi değildir; bilinen yapısal hataları yakalar.
 - DOCX → UDF: yazı tipi, punto, renk, hizalama, girinti ve satır aralığı Word stillerinden çözülür. UDF'de karşılığı olmayan
@@ -128,7 +130,7 @@ pure Python — no Java, no UYAP editor required.
 pip install "uyap-udf[all] @ git+https://github.com/feelere/uyap-udf"
 ```
 
-Python 3.10+. Extras: `[pdf]` (reportlab), `[docx]` (python-docx), `[all]`. On Linux install a TrueType font with
+Python 3.10+. Extras: `[pdf]` (reportlab), `[docx]` (python-docx, Pillow), `[all]`. On Linux install a TrueType font with
 Turkish glyphs for PDF output: `sudo apt install fonts-liberation` (metric-compatible with Times New Roman / Arial),
 or point `UYAP_UDF_FONT_DIR` at your font directory.
 

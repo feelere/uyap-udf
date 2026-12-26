@@ -14,7 +14,6 @@ Reads a .docx file and produces a proper .udf (ZIP + content.xml) with:
 from __future__ import annotations
 
 import base64
-import io
 import re
 import zipfile
 from pathlib import Path
@@ -27,10 +26,11 @@ from docx.table import Table as DocxTable
 from docx.text.paragraph import Paragraph as DocxPara
 from docx.text.run import Run
 
-from ._docx_bicim import Bicimler, _par_ozellikleri
+from ._docx_bicim import Bicimler, _par_ozellikleri, kenarlar
 from ._log import logger
 from ._safety import docx_denetle
 from .basilir import basilir, tam_punto
+from .resim import basilir_resim
 
 BOS_PARAGRAF = '<paragraph Alignment="0">{}</paragraph>'
 
@@ -197,14 +197,15 @@ class _Numara:
         kendi = para._p.pPr is not None and para._p.pPr.find(qn("w:numPr")) is not None
         stil = para.style._element.find(qn("w:pPr") + "/" + qn("w:ind")) if para.style is not None else None
         sol = _par_ozellikleri(ind.getparent()) if ind is not None and (kendi or stil is None) else {}
-        sol = {k: v for k, v in sol.items() if k in ("left", "right", "firstLine", "hanging")}
+        sol = {k: v for k, v in sol.items() if k in ("left", "right", "firstLine", "hanging", "tabs")}
+        ara = {"space": " ", "nothing": ""}.get(self._deger(lv, "w:suff", "tab"), "\t")     # Word numaradan sonra sekme koyar
         if self._deger(lv, "w:numFmt", "decimal") == "bullet":
-            return "• ", sol
+            return "•" + ara, sol
         metin = self._deger(lv, "w:lvlText", "")
         for d, dl in duzeyler.items():
             metin = metin.replace(f"%{int(d) + 1}", _sayi_yaz(sayac.get(d, int(self._deger(dl, "w:start", "1"))),
                                                              self._deger(dl, "w:numFmt", "decimal")))
-        return (metin + " " if metin else ""), sol
+        return (metin + ara if metin else ""), sol
 
 
 def _notlar(document) -> dict:
@@ -221,17 +222,28 @@ def _notlar(document) -> dict:
     return sonuc
 
 
-def _resim_verisi(veri: bytes) -> bytes | None:
-    """Editörün çizebildiği türler aynen; ötekiler (TIFF, WEBP, EMF…) PNG'ye çevrilir, çevrilemezse None."""
-    if veri.startswith((b"\x89PNG", b"\xff\xd8", b"GIF8", b"BM")):
-        return veri
-    try:
-        from PIL import Image
-        cikti = io.BytesIO()
-        Image.open(io.BytesIO(veri)).convert("RGB").save(cikti, "PNG")
-        return cikti.getvalue()
-    except Exception:
-        return None
+def _ust_simge(metin: str) -> tuple[str, str]:
+    """(metin, öznitelik). ¹ ² ³ karakterdir: editörün PDF'inde gerçekten yukarıda durur, kopyalanınca metne karışmaz. Öteki
+    işaretler editörün superscript özniteliğiyle yazılır."""
+    if metin and not metin.strip("123"):
+        return metin.translate({49: "¹", 50: "²", 51: "³"}), ""
+    return metin, ' superscript="true"'
+
+
+def _sondaki_bosluklari_sil(p) -> None:
+    """Word sağa yaslı ya da ortalı satırın sonundaki boşluğu yerleşime katmaz, editör katar (satır sola kayar). Bellekte silinir."""
+    son = None
+    for c in [c for r in _runlar(p) for c in r] + [None]:
+        if c is not None and c.tag == qn("w:t"):
+            son = [*(son or []), c]
+        elif c is None or c.tag in (qn("w:br"), qn("w:cr")):
+            for t in reversed(son or []):
+                t.text = (t.text or "").rstrip(" ")
+                if t.text:
+                    break
+            son = None
+        elif c.tag != qn("w:rPr"):
+            son = None                                   # resim, sekme, dipnot: öncesindeki boşluk satır sonu değildir
 
 
 def _oran(genislikler: list) -> str:
@@ -240,6 +252,47 @@ def _oran(genislikler: list) -> str:
         genislikler = [1.0] * len(genislikler)
     toplam = sum(genislikler)
     return ",".join(str(max(1, round(w / toplam * 300))) for w in genislikler)
+
+
+def _tablo_turu(k: dict) -> str:
+    """Word'ün altı kenarı → editörün çizebildiği dört türden biri (çizgisiz, dış çerçeve, satır çizgili, tam ızgara)."""
+    if k["insideV"]:
+        return "borderCell"
+    if k["insideH"]:
+        return "borderRow"
+    return "borderTable" if sum(k[x] for x in ("top", "left", "bottom", "right")) >= 3 else "borderNone"
+
+
+_SAYFA_ALANI = {"PAGE": "no", "NUMPAGES": "toplam", "SECTIONPAGES": "toplam"}
+
+
+def _sayfa_numarasi(kok) -> tuple | None:
+    """Üst/alt bilgide PAGE alanı taşıyan ilk paragraf: (paragraf, [(tür, metin, öğe, run)]); tür: metin | no | toplam | sonuc.
+
+    Editör numarayı alan olarak değil üst/alt bilginin özniteliğinden çizer; alan sonucu metin sayılırsa her sayfaya aynı sayı basılır."""
+    for p in kok.iter(qn("w:p")):
+        parcalar: list = []
+        acik, sonucta, onceki_basit = None, False, None
+        for r in _runlar(p):
+            basit = next(r.iterancestors(qn("w:fldSimple")), None)
+            komut = (basit.get(qn("w:instr")) or "").split() if basit is not None else []
+            alan = _SAYFA_ALANI.get(komut[0].upper()) if komut else None
+            if alan and basit is not onceki_basit:
+                parcalar.append((alan, "", None, r))
+            onceki_basit = basit
+            for c in r:
+                if c.tag == qn("w:fldChar"):
+                    sonucta = c.get(qn("w:fldCharType")) == "separate"
+                    acik = acik if sonucta else None
+                elif c.tag == qn("w:instrText") and (c.text or "").split():
+                    acik = _SAYFA_ALANI.get(c.text.split()[0].upper(), acik)
+                    if acik:
+                        parcalar.append((acik, "", None, r))
+                elif _oge_metni(c):
+                    parcalar.append(("sonuc" if alan or (sonucta and acik) else "metin", _oge_metni(c), c, r))
+        if any(x[0] == "no" for x in parcalar):
+            return p, parcalar
+    return None
 
 
 def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
@@ -261,6 +314,12 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
     current_offset = 0
     numara, not_metni, bicimler = _Numara(document), _notlar(document), Bicimler(document)
     kullanilan_notlar: list[str] = []
+    # Üçe kadar dipnot Word'deki gibi ¹ ² ³; fazlasında işaretin karakter karşılığı yok, belge boyunca küçük "[n]".
+    koseli = sum((e.tag.rsplit("}", 1)[1][:-9], e.get(qn("w:id"))) in not_metni
+                 for e in document.element.body.iter(qn("w:footnoteReference"), qn("w:endnoteReference"))) > 3
+
+    def not_isareti(no: int) -> tuple[str, str]:
+        return (f"[{no}]", ' superscript="true"') if koseli else _ust_simge(str(no))
 
     # ── page format (section properties) ──
     left_margin, right_margin, top_margin, bottom_margin, orientation = 42.5, 28.3, 14.2, 14.2, "1"
@@ -271,6 +330,8 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         top_margin = _emu_to_points(section.top_margin) or 14.2
         bottom_margin = _emu_to_points(section.bottom_margin) or 14.2
         orientation = "2" if section.orientation == 1 else "1"  # 1=portrait, 2=landscape in UDF
+    ust_uzaklik, alt_uzaklik = ((round(_emu_to_points(x), 2) if x is not None else 20.0) for x in
+                                ((section.header_distance, section.footer_distance) if section is not None else (None, None)))
     sayfa_g, sayfa_y = (841.9, 595.3) if orientation == "2" else (595.3, 841.9)
     azami_g = max(50.0, sayfa_g - left_margin - right_margin)
     azami_y = max(50.0, sayfa_y - top_margin - bottom_margin - 40)
@@ -312,7 +373,7 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
             if rid is None:
                 continue
             try:
-                veri = _resim_verisi(part.rels[rid].target_part.blob)
+                veri = basilir_resim(part.rels[rid].target_part.blob)
             except (KeyError, ValueError):               # bağlantılı/dış resim: belgede verisi yok
                 veri = None
             if veri is None:
@@ -332,6 +393,20 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         # Editör page-break'i yalnız içinde uzunluğu > 0 içerik varsa sayfa sonu sayar.
         return f"<page-break>{yaz(chr(10), bicim())}</page-break>"
 
+    def sekme_duraklari(oz: dict, ilk_satir: float, p) -> str:
+        """Word'ün o paragrafta kullandığı bütün duraklar: yazılı olanlar, asılı girintinin gizli durağı, sonrakiler için varsayılan
+        aralık (0,5 inç). Editörün aralığı 72 punto olduğundan açıkça yazılmazsa sütunlar ve imza bloğu yerinden oynar."""
+        sol = oz.get("left", 0.0)
+        yazili = {k: v for k, v in oz.get("tabs", {}).items() if v is not None}
+        if ilk_satir < 0:
+            yazili.setdefault(sol, 0)
+        d = max(1.0, bicimler.sekme_araligi)
+        x = (max([k for k in yazili if k > sol] or [min(sol + ilk_satir, sol)]) // d + 1) * d
+        while x < azami_g * 20 and len(yazili) < 60:
+            yazili.setdefault(x, 0)
+            x += d
+        return ' TabSet="' + ",".join(f"{_pt(k - sol)}:{v}:0" for k, v in sorted(yazili.items()) if k > sol + ilk_satir) + '"'
+
     # ── process a paragraph ──
     def process_paragraph(para, hucrede: bool = False) -> str:
         """Bir Word paragrafı → UDF paragrafı. Satır sonu (<w:br/>) yeni paragraf, sayfa sonu <page-break> olur;
@@ -350,6 +425,14 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         parcalar: list[str] = []
         kutular: list = []
         son_bicim = bicim(p)
+        if oz.get("jc") in (1, 2):
+            _sondaki_bosluklari_sil(p)
+        aralik = _line_spacing(oz.get("line"), oz.get("lineRule", "auto"))
+        # Satır aralığı çarpanı Word'de resmi büyütmez; editör resmin boyuyla çarpıp üstünde ve altında boşluk bırakır.
+        if next(p.iter(qn("w:drawing"), qn("w:pict")), None) is not None and len(DocxPara(p, None).text) < 80:
+            aralik = 0.0
+        sekmeli = on_ek.endswith("\t") or any(c.tag in (qn("w:tab"), qn("w:ptab")) for r in _runlar(p) for c in r)
+        duraklar = sekme_duraklari(oz, ilk_satir, p) if sekmeli else ""
 
         def kapat() -> None:
             para_attrs = (
@@ -357,9 +440,9 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
                 f'LeftIndent="{_pt(oz.get("left", 0.0))}" '
                 f'RightIndent="{_pt(oz.get("right", 0.0))}" '
                 f'FirstLineIndent="{_pt(ilk_satir) if not cikti else 0.0}" '
-                f'LineSpacing="{_line_spacing(oz.get("line"), oz.get("lineRule", "auto"))}" '
+                f'LineSpacing="{aralik}" '
                 f'SpaceAbove="{ustunde if not cikti else 0.0}" '
-                f'SpaceBelow="{altinda}"'
+                f'SpaceBelow="{altinda}"{duraklar}'
             )
             # UYAP yapısı: her paragraf 1 karakterlik satır sonu run'ıyla biter (Doküman Editörü böyle yazar).
             cikti.append(f"<paragraph {para_attrs}>{''.join(parcalar)}{yaz(chr(10), son_bicim)}</paragraph>")
@@ -371,10 +454,12 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
             run = Run(r, para)
             parcalar += resimler(r, para.part)
             b = bicim(p, r)
+            ust = bicimler.run(p, r).get("ust")
             if on_ek and run.text:
                 parcalar.append(yaz(basilir(on_ek), b))
                 on_ek = ""
             for c in r:                                  # öğe sırasıyla: metin, sekme, satır/sayfa sonu, dipnot
+                oznitelik = ""
                 if c.tag == qn("w:br") and c.get(qn("w:type")) == "page":
                     if not hucrede:
                         kapat()
@@ -389,14 +474,17 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
                     if n is None:
                         continue
                     kullanilan_notlar.append(n)
-                    metin = f"[{len(kullanilan_notlar)}]"
+                    metin, oznitelik = not_isareti(len(kullanilan_notlar))
                 else:
                     kutu = c.find(".//" + qn("w:txbxContent"))
                     if kutu is not None:
                         kutular.append(kutu)
                     metin = basilir(_oge_metni(c))
+                    if ust and metin.strip():
+                        metin, oznitelik = _ust_simge(metin)
                 if metin:
-                    parcalar.append(yaz(metin, b))
+                    # Editörün PDF'i 11 ve 12 puntoluk üst simgeyi yükseltmez, 13'ü yükseltir (26.12.2026 ölçümü).
+                    parcalar.append(yaz(metin, (re.sub('size="1[12]"', 'size="13"', b) if oznitelik else b) + oznitelik))
                     son_bicim = b
         if on_ek:                                        # metinsiz liste maddesi de numarasını taşır
             parcalar.append(yaz(basilir(on_ek), son_bicim))
@@ -421,12 +509,21 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
     def process_table(table) -> str:
         izgara = table._tbl.find(qn("w:tblGrid"))
         genislik = [float(g.get(qn("w:w"), "0")) for g in (izgara if izgara is not None else [])] or [1.0]
-        tbl_pr = table._tbl.tblPr
-        kenar = tbl_pr.find(qn("w:tblBorders")) if tbl_pr is not None else None
-        border_type = "borderCell"
-        if kenar is not None and all(k is None or k.get(qn("w:val"), "") in ("none", "nil", "0") for k in
-                                     (kenar.find(qn(f"w:{b}")) for b in ("top", "left", "bottom", "right", "insideH", "insideV"))):
-            border_type = "borderNone"
+        kenar = bicimler.tablo_kenarlari(table._tbl)
+        border_type = _tablo_turu(kenar)
+        satir_sayisi = sum(1 for tr in table._tbl.iter(qn("w:tr")) if next(tr.iterancestors(qn("w:tbl"))) is table._tbl)
+
+        def hucre_cizgisi(pr, satir: int, bas: int, son: int) -> str:
+            """Hücrenin kendi çizgileri tablonunkinden ayrılıyorsa editörün hücre özniteliği; ayrılmıyorsa boş."""
+            kendi = kenarlar(pr.find(qn("w:tcBorders"))) if pr is not None else {}
+            if not kendi:
+                return ""
+            taban = {"top": kenar["top" if satir == 1 else "insideH"], "bottom": kenar["bottom" if satir == satir_sayisi else "insideH"],
+                     "left": kenar["left" if bas == 0 else "insideV"], "right": kenar["right" if son >= len(genislik) else "insideV"]}
+            n = sum((taban | {k: v for k, v in kendi.items() if k in taban}).values())
+            if n >= 3 and border_type != "borderCell":
+                return ' border="borderCell" borderWidth="0.5"'
+            return ' border="borderNone"' if n == 0 and border_type == "borderCell" else ""
 
         rows_out: list[str] = []
         for no, tr in enumerate(table._tbl.iter(qn("w:tr")), 1):
@@ -446,7 +543,7 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
                 # belgelerindeki gibi), dikey birleşmenin devamı boş hücreyle gösterilir.
                 devam = dik is not None and dik.get(qn("w:val"), "continue") == "continue"
                 ic = "" if devam else paragraflar(tc, table)
-                hucreler.append(f'<cell>{ic or BOS_PARAGRAF.format(yaz(chr(10), bicim()))}</cell>')
+                hucreler.append(f'<cell{hucre_cizgisi(pr, no, sutun, sutun + n)}>{ic or BOS_PARAGRAF.format(yaz(chr(10), bicim()))}</cell>')
                 genler.append(sum(genislik[sutun:sutun + n]) or 0.0)
                 sutun += n
             if not hucreler:
@@ -458,9 +555,62 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
         return (f'<table tableName="Tablo" columnCount="{len(genislik)}" columnSpans="{_oran(genislik)}" '
                 f'border="{border_type}">{"".join(rows_out)}</table>')
 
+    def dolu_mu(kisim) -> bool:
+        """Metin ya da resim var mı? (Yalnız logolu antet metinsizdir.)"""
+        if kisim.is_linked_to_previous:
+            return False
+        k = kisim._element
+        return bool("".join(k.itertext()).strip() or next(k.iter(qn("w:drawing"), qn("w:pict")), None) is not None)
+
+    def bloklar(kisim) -> str:
+        """Üst/alt bilgi gövde gibi çevrilir; tablo tablo kalır (antetler Word'de çoğu kez tablodur)."""
+        s = []
+        for c in kisim._element:
+            if c.tag == qn("w:tbl"):
+                s.append(process_table(DocxTable(c, kisim)))
+            elif c.tag in (qn("w:p"), qn("w:sdt")):
+                s.append(paragraflar([c], kisim))
+        return re.sub(r"<page-break>.*?</page-break>", "", "".join(s), flags=re.S)
+
+    def sayfa_no_ozniteligi(kisim) -> str:
+        """PAGE alanı → pageNumber-* öznitelikleri; alan ve ona bitişik metin ("Sayfa ", "/ 5") bellekteki paragraftan çıkar."""
+        bulunan = _sayfa_numarasi(kisim._element)
+        if bulunan is None:
+            return ""
+        p, parcalar = bulunan
+        yer = next(i for i, x in enumerate(parcalar) if x[0] == "no")
+        sekmeler = [i for i, x in enumerate(parcalar) if x[1] == "\t"]
+        bas = max([i + 1 for i in sekmeler if i < yer], default=0)
+        son = min([i for i in sekmeler if i > yer], default=len(parcalar))
+        sekme, jc = sum(i < yer for i in sekmeler), bicimler.paragraf(p).get("jc", 0)
+        hiza = ({1: 40, 2: 72}.get(jc, 8)) if not sekme else 40 if sekme == 1 and son < len(parcalar) else 72
+        if sekme == 1 and hiza == 72:                    # tek sekme: numaranın yerini durağın kendisi söyler
+            ilk_durak = min((k for k, v in bicimler.paragraf(p).get("tabs", {}).items() if v is not None), default=azami_g * 20)
+            hiza = 40 if ilk_durak < azami_g * 14 else 72
+        toplam = next((i for i in range(yer + 1, son) if parcalar[i][0] == "toplam"), None)
+        ayrac = "".join(x[1] for x in parcalar[yer + 1:toplam] if x[0] == "metin") if toplam else "/"
+        on = "".join(x[1] for x in parcalar[bas:yer] if x[0] == "metin")
+        b = bicimler.run(p, parcalar[yer][3])
+        for _, _, c, r in parcalar[bas:son]:
+            if c is not None:
+                r.remove(c)
+        renk = b.get("renk")
+        return (f' pageNumber-spec="BSP32_{hiza + (2048 if toplam else 0)}" pageNumber-seperator="{_tek(basilir(ayrac))}" '
+                f'pageNumber-fontFace="{_tek(b["family"])}" pageNumber-fontSize="{tam_punto(b["size"])}" '
+                f'pageNumber-fontBold="{str(bool(b.get("b"))).lower()}" pageNumber-fontItalic="{str(bool(b.get("i"))).lower()}" '
+                f'pageNumber-color="{(renk or 0) - 0x1000000}" pageNumber-foreStr="{_tek(basilir(on))}" pageNumber-pageStartNumStr=""')
+
+    ilk_ayri = section is not None and section.different_first_page_header_footer
+
     def ust_alt(etiket: str, kisim) -> None:
-        if kisim is not None and not kisim.is_linked_to_previous and "".join(kisim._element.itertext()).strip():
-            elements.append(f"<{etiket}>{paragraflar(kisim._element, kisim)}</{etiket}>")
+        if kisim.is_linked_to_previous:
+            return
+        no = sayfa_no_ozniteligi(kisim)                  # alanı bellekten çıkarır; geriye kalan bloklara yazılır
+        if not no and not dolu_mu(kisim):
+            return
+        ilk = section.first_page_header if etiket == "header" else section.first_page_footer
+        bas = ' startPage="2"' if ilk_ayri and not dolu_mu(ilk) else ""
+        elements.append(f"<{etiket}{bas}{no}>{bloklar(kisim)}</{etiket}>")
 
     # ── process document body ──
     def process_block(container) -> None:
@@ -476,10 +626,21 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
                     process_block(icerik)
 
     if section is not None:
-        ust_alt("header", section.header)
+        if ilk_ayri and dolu_mu(section.first_page_header):       # editörde ilk sayfaya özel antet yok: gövdenin başına konur
+            if dolu_mu(section.header):
+                ust_alt("header", section.header)
+                elements[-1] = elements[-1].replace("<header", '<header startPage="2"', 1)
+            elements.append(bloklar(section.first_page_header))
+        else:
+            ust_alt("header", section.header)
     process_block(document.element.body)
-    for no, n in enumerate(kullanilan_notlar, 1):        # UDF'te dipnot yok: metin sonunda numarasıyla verilir
-        elements.append(BOS_PARAGRAF.format(yaz(f"[{no}] {basilir(n)}", 'family="Times New Roman" size="10"') + yaz(chr(10), bicim())))
+    # Editörde dipnot yok (<footnote> yazılırsa not hiç çizilmez): notlar metnin sonunda, Word'ün ayraç çizgisi altında, aynı işaretle.
+    kucuk = 'family="Times New Roman" size="10"'
+    if kullanilan_notlar:
+        elements.append(f'<paragraph Alignment="0" SpaceAbove="12.0">{yaz("_" * 30, kucuk)}{yaz(chr(10), kucuk)}</paragraph>')
+    for no, n in enumerate(kullanilan_notlar, 1):
+        isaret, oznitelik = not_isareti(no)
+        elements.append(BOS_PARAGRAF.format(yaz(isaret, kucuk + oznitelik) + yaz(f" {basilir(n)}", kucuk) + yaz(chr(10), kucuk)))
     if section is not None:
         ust_alt("footer", section.footer)
 
@@ -497,7 +658,7 @@ def docx_to_udf(docx_path: Path, udf_path: Path) -> bool:
   leftMargin="{left_margin}" rightMargin="{right_margin}"
   topMargin="{top_margin}" bottomMargin="{bottom_margin}"
   paperOrientation="{orientation}"
-  headerFOffset="20.0" footerFOffset="20.0" />
+  headerFOffset="{ust_uzaklik}" footerFOffset="{alt_uzaklik}" />
 </properties>
 <elements resolver="hvl-default">
 {"".join(elements)}

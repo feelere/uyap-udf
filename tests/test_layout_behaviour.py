@@ -150,10 +150,10 @@ def test_oversized_image_and_row_do_not_abort_pdf(tmp_path):
 
 def test_same_style_runs_join_and_blank_lines_keep_height(tmp_path):
     b = Belge()
-    b.ogeler = [f'<paragraph>{b.c("Kara")}{b.c("yazı")}{b.c(chr(10))}</paragraph>', f'<paragraph>{b.c(chr(10), "size=" + chr(34) + "40" + chr(34))}</paragraph>',
+    b.ogeler = [f'<paragraph>{b.c("Koyu")}{b.c("yazı")}{b.c(chr(10))}</paragraph>', f'<paragraph>{b.c(chr(10), "size=" + chr(34) + "40" + chr(34))}</paragraph>',
                 "<paragraph/>", b.p("alt")]
     k = _konumlar(_pdf(b.bayt(), tmp_path).pages[0])
-    assert "Karayazı" in k and k["Karayazı"][1] - k["alt"][1] == pytest.approx((12 + 40 + 12) * 1.19, abs=2)
+    assert "Koyuyazı" in k and k["Koyuyazı"][1] - k["alt"][1] == pytest.approx((12 + 40 + 12) * 1.19, abs=2)
 
 
 def test_document_without_elements_and_empty_document(tmp_path):

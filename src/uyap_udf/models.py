@@ -20,6 +20,8 @@ class TextRun:
     italic: bool = False
     underline: bool = False
     strikethrough: bool = False
+    superscript: bool = False
+    subscript: bool = False
     foreground: int | None = None
     background: int | None = None
     style: str | None = None
@@ -121,6 +123,18 @@ class HeaderFooter:
     background: int | None = None
     foreground: int | None = None
     start_page: int = 1
+    elements: list = field(default_factory=list)    # Paragraph | Table, belgedeki sırasıyla (paragraphs yalnız paragraflar)
+    sayfa_no: SayfaNo | None = None
+
+
+@dataclass
+class SayfaNo:
+    """Editörün üst/alt bilgiye kendiliğinden çizdiği sayfa numarası (pageNumber-*)."""
+    hiza: int = 1               # 0 sol, 1 orta, 2 sağ
+    toplam: bool = False        # "2/5" biçimi
+    ayrac: str = "/"
+    on_metin: str = ""
+    run: TextRun = field(default_factory=lambda: TextRun(-1, 0, literal="", family="Arial", size=11.0))
 
 
 @dataclass
@@ -132,6 +146,8 @@ class PageFormat:
     topMargin: float = 14.2
     bottomMargin: float = 14.2
     paperOrientation: int = 1  # 1=portrait, 2=landscape
+    headerFOffset: float = 20.0    # üst/alt bilginin kâğıt kenarına uzaklığı
+    footerFOffset: float = 20.0
 
 
 @dataclass

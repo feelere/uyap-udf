@@ -55,7 +55,7 @@ Basic Multilingual Plane (emoji, some symbols) shifts every following offset. Th
 
 - `<paragraph>` attributes: `Alignment` (0 left, 1 centre, 2 right, 3 justified), `LeftIndent`, `RightIndent`,
   `FirstLineIndent`, `LineSpacing` (extra ratio: 0 = single, 0.5 = one and a half lines), `SpaceAbove`/`SpaceBelow`, `TabSet` (`pos:align:leader,...`).
-- Each `<content>` run may carry `family`, `size`, `bold`, `italic`, `underline`, `strikethrough`,
+- Each `<content>` run may carry `family`, `size`, `bold`, `italic`, `underline`, `strikethrough`, `superscript`, `subscript`,
   `foreground` / `background` (signed 32-bit ARGB integers, e.g. `-65536` = red) and `resolver` (style name).
 - Tabs are ordinary `\t` characters inside the text; there is no separate tab node.
 - `<image startOffset length="1" width height imageData="base64…">` occupies one placeholder character (U+FFFC).
@@ -68,7 +68,17 @@ Basic Multilingual Plane (emoji, some symbols) shifts every following offset. Th
   `columnSpans` values are ratios (`30,70` = `90,210`), not points; the editor spreads them over the text area.
 - `<page-break>` only breaks the page in the editor when it contains a `<content>` of length > 0
   (an empty `<page-break/>` is ignored); the model exposes this as `PageBreak.etkin`.
-- `<header>` / `<footer>` hold paragraphs like the body.
+- `<header>` / `<footer>` hold paragraphs and tables like the body. `startPage="2"` leaves the first page without it.
+- `pageNumber-spec="BSP32_<bits>"` draws the page number: 32 centre, 64 right, otherwise left; 2048 adds the total (`2/5`); 0 draws
+  nothing. The editor draws it only when the header/footer has a paragraph.
+- Table `border`: `borderCell` (all lines), `borderRow` (frame and row lines), `borderTable` (frame only); any other value draws nothing.
+  A cell's own `border` overrides it. The editor does not draw cell background colours.
+- Tab stops are measured from the paragraph's left indent. Without `TabSet` they repeat every 72 pt; after the last stop a tab
+  advances 5 pt.
+- The editor prints RGB, 256-colour palette and 1-bit pictures correctly. It prints greyscale (`L`, `LA`, 16-bit) and CMYK pictures too
+  light, and reduces palettes of 16 or fewer colours to pure black and white.
+- There are no footnotes: the editor drops a `<footnote>` node and its text. Its PDF export raises `superscript` text only
+  at sizes other than 11 and 12 (write 13 inside 12 pt text) and also raises `subscript` text.
 
 ## Strict mode (`udf_dogrula(..., siki=True)`)
 

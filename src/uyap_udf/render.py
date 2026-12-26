@@ -20,6 +20,7 @@ import warnings
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4, landscape
@@ -38,7 +39,8 @@ from .parser import EN_COK_SUTUN
 
 LEADING_ORANI = 1.19          # Times New Roman satır yüksekliği / punto (editörde ölçüldü)
 ALT_BILGI_YER = 84.0          # UYAP alt bilgisi (çizgi, doğrulama metni, QR, n/N) için sayfa altından ayrılan yer
-SEKME_VARSAYILAN = 5.0        # Swing: durak kalmayınca sekme 5 birim ilerler
+SEKME_VARSAYILAN = 5.0        # Swing: son duraktan sonra sekme 5 birim ilerler
+SEKME_ARALIGI = 72.0          # TabSet'i olmayan paragrafta duraklar 72 birimde bir (editörde ölçüldü)
 NBSP = "\u00a0"
 
 _FONT_DOSYALARI = {
@@ -157,7 +159,7 @@ def font_adi(aile: str, kalin: bool, italik: bool) -> str:
 
 
 def _stil_anahtari(r) -> tuple:
-    return (r.family, r.size, bool(r.bold), bool(r.italic), bool(r.underline), bool(getattr(r, "strikethrough", False)),
+    return (r.family, r.size, bool(r.bold), bool(r.italic), bool(r.underline), bool(getattr(r, "strikethrough", False)), r.superscript, r.subscript,
             r.foreground, r.background)
 
 
@@ -173,6 +175,9 @@ def _hizala(a: int):
 
 
 def _sonraki_durak_hizali(x: float, tabset: list[tuple[float, int]]):
+    """x ve duraklar paragrafın sol girintisinden ölçülür (editörde ölçüldü, 26.12.2026)."""
+    if not tabset:
+        return (x + 0.01) // SEKME_ARALIGI * SEKME_ARALIGI + SEKME_ARALIGI, 0
     for konum, hiza in tabset:
         if konum > x + 0.01:
             return konum, hiza
@@ -220,7 +225,7 @@ class Cizici:
         boyutlar = [r.size for r in p.runs if r.size]
         return max(boyutlar) if boyutlar else 12.0
 
-    def paragraf_isaretle(self, p: Paragraph, sol_baslangic: float = 0.0) -> tuple[str, float]:
+    def paragraf_isaretle(self, p: Paragraph) -> tuple[str, float]:
         """Paragrafı ReportLab işaretlemesine çevirir. Dönüş: (işaretleme, en büyük punto)."""
         buf = self.doc.content_buffer
         # 1) run'ları sekme/satır sonu ayraçlarında parçala: (parça, run)
@@ -232,7 +237,7 @@ class Cizici:
             for parca in _bol(metin):
                 jeton.append((parca, r))
         # Aynı biçimli komşu metin parçalarını birleştir: ReportLab parça (<font>) sınırında kelimeyi ortadan bölebiliyor
-        # ("Karayazı D." / "lu"); UDF'te bir kelime birden çok run'a bölünmüş olabilir (yazım denetimi/düzenleme izi).
+        # ("keli" / "me"); UDF'te bir kelime birden çok run'a bölünmüş olabilir (yazım denetimi/düzenleme izi).
         birlesik: list[tuple[str, object]] = []
         for parca, r in jeton:
             if birlesik and parca not in ("\t", "\n") and birlesik[-1][0] not in ("\t", "\n") and _stil_anahtari(birlesik[-1][1]) == _stil_anahtari(r):
@@ -240,8 +245,8 @@ class Cizici:
             else:
                 birlesik.append((parca, r))
         jeton = birlesik
-        x = sol_baslangic + (p.LeftIndent or 0) + (p.FirstLineIndent or 0)
-        sol_x = sol_baslangic + (p.LeftIndent or 0) + (p.Hanging or 0)
+        x = p.FirstLineIndent or 0          # sol girintiden ölçülür: sekme durakları da oradan başlar
+        sol_x = p.Hanging or 0
         en_buyuk = 0.0
         cikti: list[str] = []
         for k, (parca, r) in enumerate(jeton):
@@ -296,14 +301,17 @@ class Cizici:
             if r.strikethrough:
                 aci.append("<strike>")
                 kapa.insert(0, "</strike>")
+            if r.superscript or r.subscript:
+                aci.append("<super>" if r.superscript else "<sub>")
+                kapa.insert(0, "</super>" if r.superscript else "</sub>")
             cikti.append("".join(aci) + escape(_bosluklari_koru(parca)) + "".join(kapa))
             x += pdfmetrics.stringWidth(parca, fn, r.size)
         return "".join(cikti), en_buyuk
 
-    def paragraf_akisi(self, p: Paragraph, genislik: float, sol_baslangic: float = 0.0) -> list:
+    def paragraf_akisi(self, p: Paragraph, genislik: float) -> list:
         """Bir UDF paragrafı -> flowable listesi."""
         akis: list = []
-        metin, buyuk = self.paragraf_isaretle(p, sol_baslangic)
+        metin, buyuk = self.paragraf_isaretle(p)
         # paragraf sonundaki satır sonu run'ı metne <br/> eklememeli (stripping: baştaki/sondaki)
         while metin.endswith("<br/>"):
             metin = metin[:-5]
@@ -384,10 +392,12 @@ class Cizici:
         veri: list[list] = []
         komut = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), dolgu), ("RIGHTPADDING", (0, 0), (-1, -1), dolgu),
                  ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]
-        if t.border in ("borderCell", "border"):
+        if t.border == "borderCell" and not any(c.border == "borderNone" for r in t.rows for c in r.cells):
             komut.append(("GRID", (0, 0), (-1, -1), 0.5, colors.black))
-        elif t.border == "borderTable":
+        elif t.border in ("borderTable", "borderRow"):
             komut.append(("BOX", (0, 0), (-1, -1), 0.5, colors.black))
+            if t.border == "borderRow":
+                komut.append(("LINEBELOW", (0, 0), (-1, -2), 0.5, colors.black))
         ayrilmis = set()
         for ri, row in enumerate(t.rows):
             satir: list = []
@@ -403,8 +413,8 @@ class Cizici:
                 for p in cell.paragraphs:
                     ic.extend(self.paragraf_akisi(p, gen_h))
                 satir.append(ic or "")
-                if cell.border == "borderCell" and t.border not in ("borderCell", "border"):
-                    komut.append(("BOX", (ci, ri), (ci, ri), 0.5, colors.black))
+                if (cell.border or t.border) == "borderCell":
+                    komut.append(("BOX", (ci, ri), (min(ci + cell.colspan - 1, n - 1), min(ri + cell.rowspan, len(t.rows)) - 1), 0.5, colors.black))
                 if cell.bgColor is not None:
                     komut.append(("BACKGROUND", (ci, ri), (ci, ri), colors.HexColor(_renk(cell.bgColor))))
                 if cell.colspan > 1 or cell.rowspan > 1:
@@ -428,9 +438,18 @@ class Cizici:
         akis: list = []
         if hf is None:
             return akis
-        for p in hf.paragraphs:
-            akis.extend(self.paragraf_akisi(p, self.genislik))
+        for e in hf.elements or hf.paragraphs:
+            akis.extend(self.tablolar(e) if isinstance(e, Table) else self.paragraf_akisi(e, self.genislik))
         return akis
+
+    def _sayfa_no_ciz(self, canvas, hf, taban: float) -> None:
+        no = hf.sayfa_no
+        metin = f"{no.on_metin}{canvas.getPageNumber()}" + (f"{no.ayrac}{self._toplam_sayfa or '?'}" if no.toplam else "")
+        fn = font_adi(no.run.family, no.run.bold, no.run.italic)
+        canvas.setFont(fn, no.run.size)
+        canvas.setFillColor(colors.HexColor(_renk(no.run.foreground) or "#000000"))
+        bos = self.genislik - pdfmetrics.stringWidth(metin, fn, no.run.size)
+        canvas.drawString(self.sol + bos * (0, 0.5, 1)[no.hiza], taban, metin)
 
     def _uyap_alt_bilgi(self, canvas) -> None:
         """UYAP'ın kendi PDF'indeki alt bilgi: ince çizgi, 6 pt doğrulama metni (kod daktilo yazısı), sağda QR, çizgi üstünde n/N."""
@@ -475,7 +494,7 @@ class Cizici:
     def olustur(self, hedef: Path) -> None:
         self._toplam_sayfa = 0
         self._olustur_bir(hedef)
-        if self.uyap_alt and self._toplam_sayfa:       # N artık biliniyor: yeniden çiz
+        if self._toplam_sayfa and (self.uyap_alt or any(b and b.sayfa_no and b.sayfa_no.toplam for b in (self.doc.header, self.doc.footer))):   # N artık biliniyor: yeniden çiz
             self._olustur_bir(hedef)
 
     def _olustur_bir(self, hedef: Path) -> None:
@@ -503,14 +522,18 @@ class Cizici:
 
         def ciz_ustalt(canvas, _d):
             canvas.saveState()
-            y = sayfa[1] - 20
+            y = sayfa[1] - (self.doc.page_format.headerFOffset or 20)
             baslik_var = canvas.getPageNumber() >= (self.doc.header.start_page if self.doc.header else 1)
             for f in (ust if baslik_var else []):
                 w, h = f.wrap(genislik, sayfa[1])
                 y -= h
                 f.drawOn(canvas, sol, y)
+            if ust and baslik_var and self.doc.header.sayfa_no:
+                self._sayfa_no_ciz(canvas, self.doc.header, y + 3)
             # UYAP alt bilgisi varsa belgenin kendi alt bilgi paragrafları (ör. 'Bu Evrak, 5070 Sayılı…') çizginin üstüne gelir
-            y = 46.0 if self.uyap_alt else 20
+            y = 46.0 if self.uyap_alt else (self.doc.page_format.footerFOffset or 20)
+            if alt and self.doc.footer.sayfa_no and not self.uyap_alt:       # UYAP alt bilgisi kendi numarasını çizer
+                self._sayfa_no_ciz(canvas, self.doc.footer, y + 3)
             gen_alt = genislik - 48 if self.uyap_alt else genislik
             for f in reversed(alt):
                 w, h = f.wrap(gen_alt, sayfa[1])
@@ -522,12 +545,21 @@ class Cizici:
 
         d = BaseDocTemplate(str(hedef), pagesize=sayfa, leftMargin=self.sol, rightMargin=self.sag, topMargin=self.ust,
                             bottomMargin=self.alt, title="", author="")
-        cerceve = Frame(self.sol, self.alt, self.genislik, sayfa[1] - self.ust - self.alt, leftPadding=0, rightPadding=0,
-                        topPadding=0, bottomPadding=0, id="f")
-        d.addPageTemplates([PageTemplate(id="p", frames=[cerceve], onPage=ciz_ustalt)])
-        d.build(story)
-        if self.uyap_alt:
-            self._toplam_sayfa = d.page
+        def sablon(ad: str, tepe: float, sonraki: str) -> PageTemplate:
+            c = Frame(self.sol, self.alt, genislik, sayfa[1] - tepe - self.alt, leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0, id="f")
+            return PageTemplate(id=ad, frames=[c], onPage=ciz_ustalt, autoNextPageTemplate=sonraki)
+
+        # Üst bilgi kenar boşluğuna sığmıyorsa gövde onun altından başlar (editör ve Word gibi); en çok sayfanın yarısı.
+        boy = (self.doc.page_format.headerFOffset or 20) + sum(f.wrap(genislik, sayfa[1])[1] for f in ust) if ust else 0
+        tepe = max(self.ust, min(boy, sayfa[1] / 2 - self.alt))
+        ilk_bos = bool(self.doc.header and self.doc.header.start_page > 1)
+        d.addPageTemplates([sablon("ilk", self.ust if ilk_bos else tepe, "p"), sablon("p", tepe, "p")])
+        eski, rl_config.useA85 = rl_config.useA85, 0     # ReportLab resmi saf Python'la metne çevirip yazar: taramada dakikalar sürüyordu
+        try:
+            d.build(story)
+        finally:
+            rl_config.useA85 = eski
+        self._toplam_sayfa = d.page
 
 
 def _bol(metin: str):

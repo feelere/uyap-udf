@@ -32,6 +32,7 @@ from .models import (
     PageFormat,
     Paragraph,
     Row,
+    SayfaNo,
     StyleDef,
     Table,
     TextRun,
@@ -142,6 +143,8 @@ def _parse_text_runs(container_elem: ET.Element, content_buffer: str, resolver: 
                 italic=_parse_bool(_stil_ozellik(child, "italic", resolver, None)),
                 underline=_parse_bool(child.get("underline")),
                 strikethrough=_parse_bool(child.get("strikethrough")),
+                superscript=_parse_bool(child.get("superscript")),
+                subscript=_parse_bool(child.get("subscript")),
                 foreground=_parse_color(child.get("foreground")),
                 background=_parse_color(child.get("background")),
                 style=child.get("style"),
@@ -278,14 +281,34 @@ def _parse_table(elem: ET.Element, content_buffer: str) -> Table:
     return table
 
 
+def _parse_sayfa_no(elem: ET.Element) -> SayfaNo | None:
+    """pageNumber-spec="BSP32_<bitler>": 32 orta, 64 sağ, ikisi de yoksa sol; 2048 "/toplam". Editörde ölçüldü (26.12.2026):
+    bitlerin hepsi sıfırsa numara çizilmez."""
+    m = re.fullmatch(r"BSP32_(\d{1,9})", elem.get("pageNumber-spec", ""))
+    bit = int(m[1]) if m else 0
+    if not bit:
+        return None
+    return SayfaNo(hiza=2 if bit & 64 else 1 if bit & 32 else 0, toplam=bool(bit & 2048), ayrac=elem.get("pageNumber-seperator", "/"),
+                   on_metin=elem.get("pageNumber-foreStr", ""),
+                   run=TextRun(-1, 0, literal="", family=elem.get("pageNumber-fontFace") or "Arial",
+                               size=_parse_float(elem.get("pageNumber-fontSize"), 11.0) or 11.0,
+                               bold=_parse_bool(elem.get("pageNumber-fontBold")), italic=_parse_bool(elem.get("pageNumber-fontItalic")),
+                               foreground=_parse_color(elem.get("pageNumber-color"))))
+
+
 def _parse_header_footer(elem: ET.Element, content_buffer: str) -> HeaderFooter:
     hf = HeaderFooter(
         background=_parse_color(elem.get("background")),
         foreground=_parse_color(elem.get("foreground")),
         start_page=int(_parse_float(elem.get("startPage"), 1.0)) or 1,
+        sayfa_no=_parse_sayfa_no(elem),
     )
-    for para_elem in elem.findall("paragraph"):
-        hf.paragraphs.append(_parse_paragraph(para_elem, content_buffer))
+    for oge in elem:
+        if oge.tag == "paragraph":
+            hf.elements.append(_parse_paragraph(oge, content_buffer))
+            hf.paragraphs.append(hf.elements[-1])
+        elif oge.tag == "table":
+            hf.elements.append(_parse_table(oge, content_buffer))
     return hf
 
 
@@ -369,6 +392,8 @@ def _parse_udf_ic(source: Path | str | bytes | io.BytesIO) -> tuple[UDFDocument 
                 topMargin=_parse_float(pf.get("topMargin"), 14.2),
                 bottomMargin=_parse_float(pf.get("bottomMargin"), 14.2),
                 paperOrientation=int(pf.get("paperOrientation", "1")),
+                headerFOffset=_parse_float(pf.get("headerFOffset"), 20.0),
+                footerFOffset=_parse_float(pf.get("footerFOffset"), 20.0),
             )
         bg = props.find("bgImage")
         if bg is not None:

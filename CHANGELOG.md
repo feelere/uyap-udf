@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Fixed: tab-aligned columns, signature blocks and hanging numbers moved in both DOCX directions. Tab stops, hanging indents and
+  the different default stops (72 pt in the UYAP editor, 36 pt in Word) are now carried over. Trailing spaces that centre a
+  right-aligned signature block keep their width in Word.
+- Fixed: borderless tables got lines in both directions. All four line types and per-cell lines are kept.
+- Fixed: headers and footers lost images, mixed formatting, tables, page numbers, "not on the first page" and their distance from the
+  paper edge.
+- Fixed: UDF → PDF measured tab stops from the margin instead of the left indent and used 5 pt steps in paragraphs without stops; page
+  numbers are drawn and a tall header no longer overlaps the text.
+- Fixed: greyscale scans came out pale and pictures with 16 or fewer colours lost light text in UDFs made from DOCX. Such pictures and
+  CMYK JPEGs are re-encoded so the UYAP editor prints them as dark as the original. `uyap_udf.resim.basilir_kopya` makes the same
+  corrected copy of an existing UDF for printing.
+- UDF → PDF writes picture data in binary instead of ASCII85: documents with photos or scans are several times faster and a fifth
+  smaller.
+- UDF → DOCX keeps strikethrough, text background, superscript and subscript.
+- Fixed: DOCX → UDF put a space instead of a tab after list numbers, left large gaps above and below pictures and shifted right-aligned
+  lines that end with spaces. Footnotes (the UYAP editor has none) now follow the text under a separator line, with raised marks.
 - Fixed: UDF → DOCX ignored merged table cells, so shorter rows ended with empty boxes. A row's own `columnSpans`,
   `colspan` and `rowspan` now become real Word merges, and every row fills the table width.
 - `uyap-udf apostrophes` says in words when there was nothing to change and no file was written.
